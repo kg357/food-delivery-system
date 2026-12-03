@@ -109,6 +109,15 @@ def test_successful_checkout_creates_order_and_clears_cart(
         lambda order_data, path=None: order_data,
     )
 
+    monkeypatch.setattr(
+        "app.services.checkout_service.get_customer",
+        lambda cid, u: type("Customer", (), {"name": "Test User", "address": "123 Test St"})(),
+    )
+    monkeypatch.setattr(
+        "app.services.checkout_service.get_restaurant_by_id",
+        lambda rid: type("Restaurant", (), {"name": "Test Restaurant", "address": "456 Test Ave"})(),
+    )
+
     order = checkout("cust-1", customer, cart_service=cart_service)
 
     assert order.customer_id == "cust-1"
@@ -157,3 +166,49 @@ def test_empty_cart_rejected(customer, cart_service, monkeypatch):
 
     with pytest.raises(CheckoutValidationError):
         checkout("cust-1", customer, cart_service=cart_service)
+
+
+def test_order_captures_customer_and_restaurant_snapshots(
+    customer, cart_service, monkeypatch
+):
+    _seed(
+        cart_service,
+        "cust-1",
+        [CartItem(item_id="item-1", name="Old", unit_price=Decimal("10"), quantity=1)],
+    )
+
+    monkeypatch.setattr(
+        "app.services.checkout_service.CartRepository",
+        lambda: cart_service.repository,
+    )
+
+    monkeypatch.setattr(
+        "app.services.checkout_service.get_menu_item_for_restaurant",
+        lambda *a, **k: {
+            "id": "item-1",
+            "name": "Burger",
+            "description": "Tasty",
+            "price": 10.0,
+            "available": True,
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.checkout_service.create_order",
+        lambda order_data, path=None: order_data,
+    )
+    monkeypatch.setattr(
+        "app.services.checkout_service.get_customer",
+        lambda cid, u: type("Customer", (), {"name": "Alice Smith", "address": "123 Main St"})(),
+    )
+    monkeypatch.setattr(
+        "app.services.checkout_service.get_restaurant_by_id",
+        lambda rid: type("Restaurant", (), {"name": "Burger Joint", "address": "456 Oak Ave"})(),
+    )
+
+    order = checkout("cust-1", customer, cart_service=cart_service)
+
+    assert order.customer_snapshot.name == "Alice Smith"
+    assert order.customer_snapshot.address == "123 Main St"
+    assert order.restaurant_snapshot.name == "Burger Joint"
+    assert order.restaurant_snapshot.address == "456 Oak Ave"
+    assert order.items[0].name == "Burger"

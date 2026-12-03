@@ -9,6 +9,17 @@ class OrderItem(BaseModel):
     unit_price: float = Field(ge=0)
     total_price: float = Field(ge=0)
 
+
+class CustomerSnapshot(BaseModel):
+    name: str
+    address: str | None = None
+
+
+class RestaurantSnapshot(BaseModel):
+    name: str
+    address: str | None = None
+
+
 class Order(BaseModel):
     id: str
     customer_id: str
@@ -16,3 +27,6 @@ class Order(BaseModel):
     items: list[OrderItem]
     subtotal: float
     total: float
+    status: str = "placed"
+    customer_snapshot: CustomerSnapshot | None = None
+    restaurant_snapshot: RestaurantSnapshot | None = None

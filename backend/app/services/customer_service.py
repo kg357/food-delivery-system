@@ -14,8 +14,6 @@ and nobody can use the API to find out which accounts exist.
 
 from pathlib import Path
 
-from fastapi import HTTPException
-
 from app.core.identifiers import generate_customer_id
 from app.core.roles import ADMIN, CUSTOMER
 from app.core.security import hash_password
@@ -30,7 +28,7 @@ from app.schemas.customer import (
     CustomerCreate,
     CustomerUpdate,
 )
-
+from fastapi import HTTPException
 
 # ============================================================
 # Ownership
