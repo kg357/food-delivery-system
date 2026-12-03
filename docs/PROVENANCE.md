@@ -58,6 +58,7 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - PR or commit: PR #100
 
 ## Entry 6 — Backend organization and documentation
+
 - Student(s): Trinity Bell
 - Artifact: backend/tests/ (reorganized into repository/, routes/, service/, and schemas_identifiers/), backend/app/core, backend/app/schemas/, backend/app/repositories/, backend/app/services/, backend/app/api/routes/, backend/app/main.py
 - Label: AI-GENERATED
@@ -97,6 +98,7 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - Purpose: Assisted with the service and route layer, providing ideas and explanations.
 - Influence: Service logic, FAST API endpoints
 - Validation: Ran the backend pytest suite. Test counts are recorded in the pull request.
+
 ## Entry 10 — Customer accounts and authentication backend (E1.1-E1.13, E2.1-E2.9)
 
 - Student(s): Aleem Shaik

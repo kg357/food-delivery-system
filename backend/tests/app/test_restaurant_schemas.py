@@ -2,20 +2,23 @@
 """
 Tests for the restaurant Pydantic schemas.
 
-Pydantic models define the structure and validation rules
-for restaurant data entering and leaving the application.
+Restaurant schemas define the structure and validation
+requirements of restaurant records, creation requests,
+and partial update requests.
 
 These tests verify:
-    - Restaurant models reject invalid field types.
-    - Restaurant records require an owner ID.
-    - Restaurant creation validates required fields.
-    - Restaurant creation rejects unexpected fields.
-    - Partial updates accept omitted fields.
-    - Update values are cleaned and validated.
-    - Protected fields cannot be modified through updates.
+    - Restaurant record field types.
+    - Required restaurant ownership information.
+    - Valid restaurant creation requests.
+    - Required creation properties.
+    - Rejection of unsupported creation properties.
+    - Partial update behaviour.
+    - Normalization of update values.
+    - Rejection of modifications to protected properties.
 
-These tests validate schemas directly without making HTTP
-requests or accessing the repository's JSON files.
+Schemas are instantiated directly to verify validation
+behaviour independently of HTTP requests, service logic,
+and persistent storage.
 """
 
 
@@ -30,16 +33,19 @@ from app.schemas.restaurant import (
 
 
 # ============================================================
-# Restaurant Schema
+# Restaurant Record Schema
 # ============================================================
 
 def test_invalid_restaurant_data_raises_validation_error():
     """
-    Verify that the Restaurant model rejects an invalid ID.
+    Verify that restaurant records require a valid integer ID.
 
-    The Restaurant schema expects an integer ID. Providing
-    a nonnumeric string should raise a Pydantic ValidationError.
+    A nonnumeric identifier cannot be converted into the
+    integer type required by the Restaurant schema.
+
+    Model construction must raise a ValidationError.
     """
+
     bad_item = {
         "id": "not-a-number",
         "owner_id": "ownerX",
@@ -49,18 +55,18 @@ def test_invalid_restaurant_data_raises_validation_error():
         "address": "3 Test Rd",
     }
 
-    # pytest.raises() verifies that the specified exception occurs.
     with pytest.raises(ValidationError):
         Restaurant(**bad_item)
 
 
 def test_restaurant_has_owner():
     """
-    Verify that a valid Restaurant model stores its owner ID.
+    Verify that a restaurant record retains its owner identifier.
 
-    The owner_id field identifies which owner is associated
-    with the restaurant.
+    The owner identifier associates the restaurant with
+    the account responsible for managing it.
     """
+
     restaurant = Restaurant(
         id=1,
         owner_id="owner11",
@@ -75,11 +81,12 @@ def test_restaurant_has_owner():
 
 def test_restaurant_requires_owner():
     """
-    Verify that the Restaurant schema requires an owner ID.
+    Verify that restaurant records require ownership information.
 
-    Creating a Restaurant without owner_id should cause
-    Pydantic validation to fail.
+    Omitting the owner_id property must cause schema
+    validation to fail.
     """
+
     with pytest.raises(ValidationError):
         Restaurant(
             id=1,
@@ -96,11 +103,14 @@ def test_restaurant_requires_owner():
 
 def test_restaurant_creation_schema():
     """
-    Verify that RestaurantCreate accepts valid input data.
+    Verify that RestaurantCreate accepts valid request data.
 
-    The creation schema contains information a user supplies
-    when creating a restaurant.
+    The creation schema represents properties supplied
+    by clients when creating a restaurant.
+
+    Valid values should be retained by the resulting model.
     """
+
     restaurant = RestaurantCreate(
         name="Test Cafe",
         cuisine="Cafe",
@@ -109,15 +119,17 @@ def test_restaurant_creation_schema():
 
     assert restaurant.name == "Test Cafe"
     assert restaurant.cuisine == "Cafe"
+    assert restaurant.address == "4 Test Ln"
 
 
 def test_restaurant_creation_schema_requires_name():
     """
-    Verify that a restaurant cannot be created without a name.
+    Verify that restaurant creation requires a name.
 
-    Missing required fields cause Pydantic to raise
-    a ValidationError.
+    Omitting the required name property must produce
+    a schema validation error.
     """
+
     with pytest.raises(ValidationError):
         RestaurantCreate(
             cuisine="Cafe",
@@ -127,12 +139,12 @@ def test_restaurant_creation_schema_requires_name():
 
 def test_restaurant_creation_schema_forbids_extra_fields():
     """
-    Verify that RestaurantCreate rejects unexpected fields.
+    Verify that restaurant creation rejects unsupported properties.
 
-    The schema does not permit arbitrary extra data such as
-    extra_field, preventing unsupported values from being
-    accepted during restaurant creation.
+    Arbitrary additional properties must not be accepted
+    by the RestaurantCreate schema.
     """
+
     with pytest.raises(ValidationError):
         RestaurantCreate(
             name="Test Cafe",
@@ -148,18 +160,24 @@ def test_restaurant_creation_schema_forbids_extra_fields():
 
 def test_valid_partial_update():
     """
-    Verify that RestaurantUpdate accepts a partial update.
+    Verify that RestaurantUpdate accepts partial information.
 
-    model_dump(exclude_unset=True) returns only the fields
-    explicitly supplied when creating the Pydantic model.
+    Updating a restaurant does not require the client
+    to supply every editable property.
 
-    This allows PATCH operations to distinguish omitted
-    fields from fields the user intends to modify.
+    Extracting explicitly supplied fields should produce
+    only the requested modification.
     """
-    update = RestaurantUpdate(name="Updated Cafe")
+
+    update = RestaurantUpdate(
+        name="Updated Cafe",
+    )
 
     assert update.name == "Updated Cafe"
-    assert update.model_dump(exclude_unset=True) == {
+
+    assert update.model_dump(
+        exclude_unset=True
+    ) == {
         "name": "Updated Cafe"
     }
 
@@ -171,8 +189,9 @@ def test_update_strips_whitespace():
     Leading and trailing whitespace should be removed
     from the submitted restaurant name.
     """
+
     update = RestaurantUpdate(
-        name="   Updated Cafe   "
+        name="   Updated Cafe   ",
     )
 
     assert update.name == "Updated Cafe"
@@ -180,21 +199,24 @@ def test_update_strips_whitespace():
 
 def test_update_allows_omitted_fields():
     """
-    Verify that an update can contain no requested changes.
+    Verify that an update may contain no requested changes.
 
-    RestaurantUpdate allows fields to be omitted because
-    PATCH requests do not require a complete restaurant record.
+    RestaurantUpdate permits all editable properties
+    to be omitted.
 
-    An empty update should produce an empty dictionary when
-    only explicitly supplied fields are extracted.
+    Extracting explicitly supplied properties from an
+    empty update should produce an empty dictionary.
     """
+
     update = RestaurantUpdate()
 
-    assert update.model_dump(exclude_unset=True) == {}
+    assert update.model_dump(
+        exclude_unset=True
+    ) == {}
 
 
 # ============================================================
-# Protected Field Validation
+# Protected Restaurant Properties
 # ============================================================
 
 @pytest.mark.parametrize(
@@ -204,18 +226,26 @@ def test_update_allows_omitted_fields():
         {"owner_id": "another_owner"},
         {"rating": 5.0},
     ],
+    ids=[
+        "restaurant-id",
+        "owner-id",
+        "rating",
+    ],
 )
-def test_protected_fields_cannot_be_updated(protected_field):
+def test_protected_fields_cannot_be_updated(
+    protected_field,
+):
     """
-    Verify that protected restaurant fields cannot be updated.
+    Verify that protected restaurant properties cannot
+    be modified through RestaurantUpdate.
 
-    @pytest.mark.parametrize runs this test three times:
-        1. Attempting to change the restaurant ID.
-        2. Attempting to change the owner ID.
-        3. Attempting to change the rating.
+    Restaurant identifiers, ownership information, and
+    ratings are managed by the application rather than
+    through general restaurant update requests.
 
-    These fields are not accepted by RestaurantUpdate.
-    Each attempt should raise a Pydantic ValidationError.
+    Each unsupported property must produce a
+    schema validation error.
     """
+
     with pytest.raises(ValidationError):
         RestaurantUpdate(**protected_field)

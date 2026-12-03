@@ -2,18 +2,26 @@
 """
 Tests for the restaurant service layer.
 
-The service layer handles business logic between FastAPI routes
-and the restaurant repository.
-
 These tests verify:
-    - Restaurant retrieval and filtering.
+    - Retrieval of restaurant records as validated models.
+    - Filtering restaurants by cuisine and rating.
+    - Combined restaurant filtering.
     - Restaurant creation and persistence.
-    - Restaurant updates and preservation of existing data.
-    - Restaurant ownership checks.
-    - Handling missing restaurants and unauthorized operations.
+    - Unique restaurant identifier allocation.
+    - Preservation of existing restaurant records.
+    - Restaurant ownership verification.
+    - Partial and multiple-field restaurant updates.
+    - Rejection of unauthorized and nonexistent updates.
+    - Prevention of persistence after rejected operations.
 
-Temporary JSON files and mocked repository functions are used
-to keep tests independent of development data.
+Retrieval and filtering tests use controlled repository
+responses.
+
+Creation, ownership, and modification tests use actual
+repository functions with isolated temporary JSON storage.
+
+Service functions are invoked directly without submitting
+HTTP requests through FastAPI.
 """
 
 
@@ -39,50 +47,29 @@ from app.services.restaurant_service import (
 
 
 # ============================================================
+# Test Constants
+# ============================================================
+
+OWNER_ID = "owner1"
+OTHER_OWNER_ID = "owner2"
+RESTAURANT_ID = 1
+MISSING_RESTAURANT_ID = 999
+
+
+# ============================================================
 # Test Fixtures
 # ============================================================
 
 @pytest.fixture
-def restaurant_file(tmp_path):
-    """
-    Provide two restaurants with different owners.
-
-    Used to verify that owners can access their own restaurants
-    but cannot access restaurants belonging to other owners.
-    """
-    path = tmp_path / "restaurants.json"
-
-    restaurants = [
-        {
-            "id": 1,
-            "owner_id": "owner_001",
-            "name": "First Restaurant",
-            "cuisine": "Italian",
-            "rating": 4.5,
-            "address": "100 Main Street",
-        },
-        {
-            "id": 2,
-            "owner_id": "owner_002",
-            "name": "Second Restaurant",
-            "cuisine": "Japanese",
-            "rating": 4.2,
-            "address": "200 Main Street",
-        },
-    ]
-
-    path.write_text(json.dumps(restaurants), encoding="utf-8")
-    return path
-
-
-@pytest.fixture
 def restaurant_creation_file(tmp_path):
     """
-    Provide a JSON file containing one existing restaurant.
+    Provide temporary storage containing one restaurant.
 
-    Creation tests use this file to verify that new restaurant
-    IDs are generated and existing records are preserved.
+    Creation tests use this fixture to verify identifier
+    allocation, persistence, and preservation of existing
+    restaurant records.
     """
+
     path = tmp_path / "restaurants.json"
 
     initial_data = [
@@ -93,7 +80,7 @@ def restaurant_creation_file(tmp_path):
             "cuisine": "Italian",
             "rating": 4.5,
             "address": "100 Main Street",
-        }
+        },
     ]
 
     path.write_text(
@@ -105,81 +92,15 @@ def restaurant_creation_file(tmp_path):
 
 
 @pytest.fixture
-def restaurant_update_file(tmp_path):
-    """
-    Provide one restaurant for testing updates.
-
-    The initial values allow tests to verify which fields
-    changed and whether unauthorized updates are rejected.
-    """
-    path = tmp_path / "restaurants.json"
-
-    path.write_text(
-        json.dumps([
-            {
-                "id": 1,
-                "owner_id": "owner_001",
-                "name": "Original Cafe",
-                "cuisine": "Italian",
-                "rating": 4.5,
-                "address": "100 Main Street",
-            }
-        ]),
-        encoding="utf-8",
-    )
-
-    return path
-
-
-@pytest.fixture
-def restaurant_modification_file(tmp_path):
-    """
-    Provide two restaurants for more detailed update tests.
-
-    Having two records allows tests to confirm that modifying
-    one restaurant does not affect another restaurant.
-    """
-    path = tmp_path / "restaurants.json"
-
-    restaurants = [
-        {
-            "id": 1,
-            "owner_id": "owner_001",
-            "name": "Original Cafe",
-            "cuisine": "Italian",
-            "rating": 4.5,
-            "address": "100 Main Street",
-        },
-        {
-            "id": 2,
-            "owner_id": "owner_002",
-            "name": "Second Cafe",
-            "cuisine": "French",
-            "rating": 4.2,
-            "address": "200 Main Street",
-        },
-    ]
-
-    path.write_text(
-        json.dumps(restaurants),
-        encoding="utf-8",
-    )
-
-    return path
-
-
-@pytest.fixture
 def mock_restaurant_data(monkeypatch, restaurant_data):
     """
-    Replace repository loading with predictable sample data.
+    Redirect restaurant retrieval to the shared sample records.
 
-    monkeypatch.setattr() temporarily replaces the service's
-    load_restaurants function. This isolates filtering tests
-    from JSON storage.
-
-    Pytest automatically restores the original function
-    after the test finishes.
+    The service's repository reference is temporarily
+    replaced so filtering behaviour can be verified
+    independently of persistent storage.
     """
+
     monkeypatch.setattr(
         restaurant_service,
         "load_restaurants",
@@ -190,71 +111,82 @@ def mock_restaurant_data(monkeypatch, restaurant_data):
 
 
 # ============================================================
-# Restaurant Retrieval
+# Restaurant Collection Retrieval
 # ============================================================
 
 def test_get_all_restaurants_returns_restaurant_objects(
     mock_restaurant_data,
 ):
     """
-    Verify that retrieving all restaurants returns Restaurant models.
-
-    The service should convert repository records into validated
-    Pydantic Restaurant objects.
+    Verify that the service converts stored restaurant
+    dictionaries into validated Restaurant models.
     """
+
     restaurants = get_all_restaurants()
 
     assert len(restaurants) == 3
     assert restaurants[0].name == "Restaurant One"
+
     assert all(
         isinstance(restaurant, Restaurant)
         for restaurant in restaurants
     )
 
 
-def test_service_gets_restaurant_by_id(monkeypatch, restaurant_data):
-    """
-    Verify that the service retrieves the requested restaurant.
+# ============================================================
+# Individual Restaurant Retrieval
+# ============================================================
 
-    The repository lookup is mocked to return a matching record
-    without reading from the actual JSON file.
+def test_service_gets_restaurant_by_id(
+    monkeypatch,
+    restaurant_data,
+):
     """
-    # next() returns the first matching restaurant, or None.
-    monkeypatch.setattr(
-        restaurant_service,
-        "load_restaurant_by_id",
-        lambda restaurant_id: next(
+    Verify that the service retrieves a specific restaurant.
+
+    Repository lookup is replaced with a controlled search
+    through the shared sample records.
+    """
+
+    def isolated_load_by_id(restaurant_id):
+        return next(
             (
                 restaurant
                 for restaurant in restaurant_data
                 if restaurant["id"] == restaurant_id
             ),
             None,
-        ),
+        )
+
+    monkeypatch.setattr(
+        restaurant_service,
+        "load_restaurant_by_id",
+        isolated_load_by_id,
     )
 
     restaurant = get_restaurant_by_id(2)
 
+    assert isinstance(restaurant, Restaurant)
     assert restaurant.id == 2
     assert restaurant.name == "Restaurant Two"
 
 
 def test_service_unknown_restaurant_returns_404(monkeypatch):
     """
-    Verify that retrieving a nonexistent restaurant raises HTTP 404.
+    Verify that missing restaurant records produce HTTP 404.
 
-    The mocked repository always returns None, simulating
-    a restaurant ID that cannot be found.
+    The repository is configured to return None, representing
+    a restaurant identifier that does not exist.
     """
+
     monkeypatch.setattr(
         restaurant_service,
         "load_restaurant_by_id",
         lambda restaurant_id: None,
     )
 
-    # pytest.raises() captures the expected exception.
     with pytest.raises(HTTPException) as error:
-        get_restaurant_by_id(999)
+        get_restaurant_by_id(MISSING_RESTAURANT_ID)
 
     assert error.value.status_code == 404
     assert error.value.detail == "Restaurant not found"
@@ -264,30 +196,31 @@ def test_service_unknown_restaurant_returns_404(monkeypatch):
 # Restaurant Filtering
 # ============================================================
 
-def test_service_filters_restaurants_by_cuisine(mock_restaurant_data):
+@pytest.mark.parametrize(
+    "cuisine",
+    [
+        "Italian",
+        "italian",
+        "ITALIAN",
+    ],
+)
+def test_service_filters_restaurants_by_cuisine(
+    mock_restaurant_data,
+    cuisine,
+):
     """
-    Verify that filtering by cuisine returns matching restaurants.
+    Verify that cuisine filtering is case-insensitive.
 
-    The sample data contains one Italian restaurant.
+    Different capitalization of the same cuisine should
+    produce the same matching restaurant collection.
     """
-    restaurants = get_all_restaurants(cuisine="Italian")
+
+    restaurants = get_all_restaurants(
+        cuisine=cuisine,
+    )
 
     assert len(restaurants) == 1
     assert restaurants[0].name == "Restaurant One"
-
-
-def test_service_cuisine_filter_is_case_insensitive(
-    mock_restaurant_data,
-):
-    """
-    Verify that cuisine filtering ignores capitalization.
-
-    Searching for 'italian' should match a restaurant
-    whose stored cuisine is 'Italian'.
-    """
-    restaurants = get_all_restaurants(cuisine="italian")
-
-    assert len(restaurants) == 1
     assert restaurants[0].cuisine == "Italian"
 
 
@@ -295,12 +228,15 @@ def test_service_filters_restaurants_by_minimum_rating(
     mock_restaurant_data,
 ):
     """
-    Verify that the minimum rating filter works correctly.
+    Verify that minimum rating filtering is inclusive.
 
-    Only restaurants meeting or exceeding the supplied
-    rating threshold should be returned.
+    Restaurants with ratings equal to the supplied
+    threshold should remain in the returned collection.
     """
-    restaurants = get_all_restaurants(min_rating=4.5)
+
+    restaurants = get_all_restaurants(
+        min_rating=4.5,
+    )
 
     assert len(restaurants) == 1
     assert restaurants[0].name == "Restaurant One"
@@ -310,16 +246,37 @@ def test_service_combines_cuisine_and_rating_filters(
     mock_restaurant_data,
 ):
     """
-    Verify that cuisine and rating filters work together.
+    Verify that restaurants must satisfy both supplied filters.
 
-    A restaurant must satisfy both conditions to appear
-    in the results.
+    Additional sample records ensure that the result would
+    differ if either cuisine or rating filtering were ignored.
     """
+
+    mock_restaurant_data.extend([
+        {
+            **mock_restaurant_data[0],
+            "id": 4,
+            "name": "Low Rated Italian Restaurant",
+            "rating": 3.0,
+        },
+        {
+            **mock_restaurant_data[1],
+            "id": 5,
+            "name": "Highly Rated Japanese Restaurant",
+            "rating": 4.8,
+        },
+    ])
+
     restaurants = get_all_restaurants(
         cuisine="Italian",
         min_rating=4.5,
     )
 
+    # The low-rated Italian restaurant must be excluded
+    # by the rating filter.
+    #
+    # The highly rated Japanese restaurant must be excluded
+    # by the cuisine filter.
     assert len(restaurants) == 1
     assert restaurants[0].name == "Restaurant One"
 
@@ -328,11 +285,15 @@ def test_service_returns_empty_list_for_no_matches(
     mock_restaurant_data,
 ):
     """
-    Verify that unmatched search criteria return an empty list.
+    Verify that unmatched filtering criteria return an empty list.
 
-    An empty result is valid and should not raise an exception.
+    A valid search with no matching records should not
+    produce a missing-resource exception.
     """
-    restaurants = get_all_restaurants(cuisine="Mexican")
+
+    restaurants = get_all_restaurants(
+        cuisine="Mexican",
+    )
 
     assert restaurants == []
 
@@ -343,11 +304,19 @@ def test_service_returns_empty_list_for_no_matches(
 
 def test_create_restaurant(restaurant_creation_file):
     """
-    Verify that a restaurant is created with the correct properties.
+    Verify restaurant creation and persistence.
 
-    The new restaurant should receive a unique ID, its specified
-    owner ID, and an initial rating of zero.
+    The newly created restaurant should receive an unused
+    identifier, its specified owner, and an initial rating
+    of zero.
+
+    Existing restaurant records must remain unchanged.
     """
+
+    original = load_restaurants(
+        restaurant_creation_file
+    )
+
     restaurant_data = RestaurantCreate(
         name="New Cafe",
         cuisine="American",
@@ -360,367 +329,353 @@ def test_create_restaurant(restaurant_creation_file):
         path=restaurant_creation_file,
     )
 
+    # Verify the newly created restaurant model.
+    assert isinstance(restaurant, Restaurant)
     assert restaurant.id == 2
     assert restaurant.owner_id == "owner_002"
     assert restaurant.name == "New Cafe"
+    assert restaurant.cuisine == "American"
+    assert restaurant.address == "200 Main Street"
     assert restaurant.rating == 0.0
 
-
-def test_created_restaurant_is_saved(restaurant_creation_file):
-    """
-    Verify that creating a restaurant persists it to JSON.
-
-    The file is reloaded after creation to confirm that
-    the new restaurant was actually saved.
-    """
-    restaurant_data = RestaurantCreate(
-        name="New Cafe",
-        cuisine="American",
-        address="200 Main Street",
+    saved_restaurants = load_restaurants(
+        restaurant_creation_file
     )
 
-    create_restaurant(
-        restaurant_data,
-        owner_id="owner_002",
-        path=restaurant_creation_file,
-    )
-
-    saved_restaurants = load_restaurants(restaurant_creation_file)
-
+    # Verify persistence and preservation of existing records.
     assert len(saved_restaurants) == 2
-    assert saved_restaurants[1]["name"] == "New Cafe"
+    assert saved_restaurants[0] == original[0]
+
+    assert saved_restaurants[1] == restaurant.model_dump()
 
 
-def test_creation_preserves_existing_restaurants(
-    restaurant_creation_file,
-):
+def test_create_first_restaurant(tmp_path):
     """
-    Verify that creating a restaurant preserves existing records.
+    Verify that restaurant creation supports an empty collection.
 
-    Adding a new restaurant must not overwrite or remove
-    restaurants already stored in JSON.
+    The first restaurant should receive identifier 1
+    and become the only record in persistent storage.
     """
-    restaurant_data = RestaurantCreate(
-        name="New Cafe",
-        cuisine="American",
-        address="200 Main Street",
+
+    path = tmp_path / "restaurants.json"
+
+    path.write_text(
+        "[]",
+        encoding="utf-8",
     )
 
-    create_restaurant(
-        restaurant_data,
-        owner_id="owner_002",
-        path=restaurant_creation_file,
-    )
-
-    saved_restaurants = load_restaurants(restaurant_creation_file)
-
-    assert saved_restaurants[0]["name"] == "Existing Restaurant"
-    assert saved_restaurants[0]["id"] == 1
-
-
-# ============================================================
-# Basic Restaurant Updates
-# ============================================================
-
-def test_owner_can_update_restaurant(restaurant_update_file):
-    """
-    Verify that a restaurant owner can update restaurant information.
-
-    Updating the name should preserve other fields,
-    including the cuisine.
-    """
-    update = RestaurantUpdate(name="Updated Cafe")
-
-    restaurant = update_restaurant(
-        restaurant_id=1,
-        owner_id="owner_001",
-        update_data=update,
-        path=restaurant_update_file,
-    )
-
-    assert restaurant.name == "Updated Cafe"
-    assert restaurant.cuisine == "Italian"
-
-
-def test_restaurant_update_is_saved(restaurant_update_file):
-    """
-    Verify that an update is persisted to JSON storage.
-
-    The service updates the address, then the repository
-    reloads the file to confirm that the change was saved.
-    """
-    update_restaurant(
-        restaurant_id=1,
-        owner_id="owner_001",
-        update_data=RestaurantUpdate(address="200 Main Street"),
-        path=restaurant_update_file,
-    )
-
-    saved = load_restaurants(restaurant_update_file)
-
-    assert saved[0]["address"] == "200 Main Street"
-
-
-def test_non_owner_cannot_update(restaurant_update_file):
-    """
-    Verify that a different owner cannot update a restaurant.
-
-    The service should raise HTTP 403 and preserve the
-    restaurant's original name.
-    """
-    with pytest.raises(HTTPException) as error:
-        update_restaurant(
-            restaurant_id=1,
-            owner_id="owner_999",
-            update_data=RestaurantUpdate(name="Stolen Cafe"),
-            path=restaurant_update_file,
-        )
-
-    assert error.value.status_code == 403
-    assert load_restaurants(restaurant_update_file)[0]["name"] == "Original Cafe"
-
-
-def test_update_nonexistent_restaurant(restaurant_update_file):
-    """
-    Verify that updating a nonexistent restaurant raises HTTP 404.
-
-    An unknown restaurant ID must not create a new record
-    through the update operation.
-    """
-    with pytest.raises(HTTPException) as error:
-        update_restaurant(
-            restaurant_id=999,
-            owner_id="owner_001",
-            update_data=RestaurantUpdate(name="New Name"),
-            path=restaurant_update_file,
-        )
-
-    assert error.value.status_code == 404
-
-
-# ============================================================
-# Partial and Multiple-Field Updates
-# ============================================================
-
-def test_partial_update_preserves_other_fields(
-    restaurant_modification_file,
-):
-    """
-    Verify that updating one field preserves all other fields.
-
-    A PATCH-style update should modify only the fields supplied
-    in the RestaurantUpdate model.
-    """
-    before = load_restaurants(restaurant_modification_file)[0].copy()
-
-    update_restaurant(
-        restaurant_id=1,
-        owner_id="owner_001",
-        update_data=RestaurantUpdate(name="Renamed Cafe"),
-        path=restaurant_modification_file,
-    )
-
-    after = load_restaurants(restaurant_modification_file)[0]
-
-    assert after["name"] == "Renamed Cafe"
-    assert after["cuisine"] == before["cuisine"]
-    assert after["address"] == before["address"]
-    assert after["rating"] == before["rating"]
-    assert after["owner_id"] == before["owner_id"]
-    assert after["id"] == before["id"]
-
-
-def test_update_preserves_other_restaurants(
-    restaurant_modification_file,
-):
-    """
-    Verify that updating one restaurant leaves others unchanged.
-
-    Restaurant 2 should remain identical after Restaurant 1
-    is updated.
-    """
-    before = load_restaurants(restaurant_modification_file)[1].copy()
-
-    update_restaurant(
-        restaurant_id=1,
-        owner_id="owner_001",
-        update_data=RestaurantUpdate(address="999 New Street"),
-        path=restaurant_modification_file,
-    )
-
-    after = load_restaurants(restaurant_modification_file)[1]
-
-    assert after == before
-
-
-def test_update_multiple_fields(restaurant_modification_file):
-    """
-    Verify that multiple restaurant fields can be updated together.
-
-    The returned Restaurant model and the saved JSON data
-    must both contain the updated values.
-    """
-    updated = update_restaurant(
-        restaurant_id=1,
-        owner_id="owner_001",
-        update_data=RestaurantUpdate(
-            name="New Restaurant",
-            cuisine="Japanese",
-            address="500 Updated Avenue",
+    restaurant = create_restaurant(
+        RestaurantCreate(
+            name="First Cafe",
+            cuisine="Canadian",
+            address="100 Main Street",
         ),
-        path=restaurant_modification_file,
+        owner_id=OWNER_ID,
+        path=path,
     )
 
-    assert updated.name == "New Restaurant"
-    assert updated.cuisine == "Japanese"
-    assert updated.address == "500 Updated Avenue"
+    assert restaurant.id == 1
+    assert restaurant.rating == 0.0
 
-    saved = load_restaurants(restaurant_modification_file)
-
-    assert saved[0]["name"] == "New Restaurant"
-    assert saved[0]["cuisine"] == "Japanese"
-    assert saved[0]["address"] == "500 Updated Avenue"
-
-
-def test_empty_update_changes_nothing(restaurant_modification_file):
-    """
-    Verify that an empty update leaves restaurant data unchanged.
-
-    RestaurantUpdate() contains no requested changes, so
-    existing fields should remain identical.
-    """
-    before = load_restaurants(restaurant_modification_file)
-
-    update_restaurant(
-        restaurant_id=1,
-        owner_id="owner_001",
-        update_data=RestaurantUpdate(),
-        path=restaurant_modification_file,
-    )
-
-    after = load_restaurants(restaurant_modification_file)
-
-    assert before == after
-
-
-# ============================================================
-# Preventing Unauthorized or Invalid Saves
-# ============================================================
-
-def test_unauthorized_update_does_not_save(
-    restaurant_modification_file,
-    monkeypatch,
-):
-    """
-    Verify that unauthorized updates never reach the save function.
-
-    monkeypatch replaces save_restaurants() with a function
-    that fails the test if called. This confirms that the
-    service rejects unauthorized modifications before saving.
-    """
-
-    def fail_if_called(*args, **kwargs):
-        pytest.fail("Unauthorized update attempted to save data")
-
-    monkeypatch.setattr(
-        restaurant_service,
-        "save_restaurants",
-        fail_if_called,
-    )
-
-    with pytest.raises(HTTPException) as error:
-        update_restaurant(
-            restaurant_id=1,
-            owner_id="owner_999",
-            update_data=RestaurantUpdate(name="Stolen Cafe"),
-            path=restaurant_modification_file,
-        )
-
-    assert error.value.status_code == 403
-
-
-def test_nonexistent_update_does_not_save(
-    restaurant_modification_file,
-    monkeypatch,
-):
-    """
-    Verify that updates to nonexistent restaurants never save data.
-
-    The mocked save function causes the test to fail if
-    the service attempts persistence after detecting
-    an unknown restaurant ID.
-    """
-
-    def fail_if_called(*args, **kwargs):
-        pytest.fail("Nonexistent restaurant update attempted to save")
-
-    monkeypatch.setattr(
-        restaurant_service,
-        "save_restaurants",
-        fail_if_called,
-    )
-
-    with pytest.raises(HTTPException) as error:
-        update_restaurant(
-            restaurant_id=999,
-            owner_id="owner_001",
-            update_data=RestaurantUpdate(name="Missing Cafe"),
-            path=restaurant_modification_file,
-        )
-
-    assert error.value.status_code == 404
+    assert load_restaurants(path) == [
+        restaurant.model_dump()
+    ]
 
 
 # ============================================================
 # Restaurant Ownership Verification
 # ============================================================
 
-def test_owner_can_access_own_restaurant(restaurant_file):
+def test_owner_can_access_own_restaurant(restaurants_file):
     """
-    Verify that an owner can access their own restaurant.
+    Verify that restaurant ownership checks accept
+    the matching owner identifier.
+    """
 
-    The ownership service should return the matching Restaurant
-    model when the owner ID is correct.
-    """
     restaurant = verify_restaurant_ownership(
-        restaurant_id=1,
-        owner_id="owner_001",
-        path=restaurant_file,
+        restaurant_id=RESTAURANT_ID,
+        owner_id=OWNER_ID,
+        path=restaurants_file,
     )
 
-    assert restaurant.id == 1
-    assert restaurant.owner_id == "owner_001"
+    assert isinstance(restaurant, Restaurant)
+    assert restaurant.id == RESTAURANT_ID
+    assert restaurant.owner_id == OWNER_ID
 
 
-def test_owner_cannot_access_another_restaurant(restaurant_file):
+def test_owner_cannot_access_another_restaurant(
+    restaurants_file,
+):
     """
-    Verify that an owner cannot access another owner's restaurant.
-
-    A mismatched owner ID should cause the service to
-    raise an HTTP 403 Forbidden exception.
+    Verify that restaurant ownership checks reject
+    mismatched owner identifiers.
     """
+
     with pytest.raises(HTTPException) as error:
         verify_restaurant_ownership(
-            restaurant_id=1,
-            owner_id="owner_002",
-            path=restaurant_file,
+            restaurant_id=RESTAURANT_ID,
+            owner_id=OTHER_OWNER_ID,
+            path=restaurants_file,
         )
 
     assert error.value.status_code == 403
 
 
-def test_nonexistent_restaurant_returns_404(restaurant_file):
+def test_nonexistent_restaurant_returns_404(
+    restaurants_file,
+):
     """
-    Verify that ownership checks reject nonexistent restaurants.
+    Verify that ownership verification rejects
+    nonexistent restaurant identifiers.
+    """
 
-    The service should return HTTP 404 when the requested
-    restaurant ID does not exist in storage.
-    """
     with pytest.raises(HTTPException) as error:
         verify_restaurant_ownership(
-            restaurant_id=999,
-            owner_id="owner_001",
-            path=restaurant_file,
+            restaurant_id=MISSING_RESTAURANT_ID,
+            owner_id=OWNER_ID,
+            path=restaurants_file,
         )
 
     assert error.value.status_code == 404
+
+
+# ============================================================
+# Restaurant Updates
+# ============================================================
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": "Updated Cafe"},
+        {"address": "200 Main Street"},
+    ],
+    ids=[
+        "name",
+        "address",
+    ],
+)
+def test_partial_update_preserves_other_fields(
+    restaurants_file,
+    changes,
+):
+    """
+    Verify that partial updates modify only supplied properties.
+
+    The returned Restaurant model and persistent storage
+    must contain the requested changes.
+
+    Omitted properties and unrelated restaurant records
+    must remain unchanged.
+    """
+
+    original = load_restaurants(
+        restaurants_file
+    )
+
+    updated = update_restaurant(
+        restaurant_id=RESTAURANT_ID,
+        owner_id=OWNER_ID,
+        update_data=RestaurantUpdate(**changes),
+        path=restaurants_file,
+    )
+
+    expected = {
+        **original[0],
+        **changes,
+    }
+
+    assert updated.model_dump() == expected
+
+    saved = load_restaurants(
+        restaurants_file
+    )
+
+    assert saved[0] == expected
+
+    # All restaurants other than the updated restaurant
+    # must retain their original records.
+    assert saved[1:] == original[1:]
+
+
+def test_update_multiple_fields(restaurants_file):
+    """
+    Verify that multiple restaurant properties can be
+    updated within a single operation.
+
+    The returned model and persistent storage must reflect
+    all requested modifications.
+    """
+
+    original = load_restaurants(
+        restaurants_file
+    )
+
+    changes = {
+        "name": "New Restaurant",
+        "cuisine": "Japanese",
+        "address": "500 Updated Avenue",
+    }
+
+    updated = update_restaurant(
+        restaurant_id=RESTAURANT_ID,
+        owner_id=OWNER_ID,
+        update_data=RestaurantUpdate(**changes),
+        path=restaurants_file,
+    )
+
+    expected = {
+        **original[0],
+        **changes,
+    }
+
+    assert updated.model_dump() == expected
+
+    saved = load_restaurants(
+        restaurants_file
+    )
+
+    assert saved[0] == expected
+    assert saved[1:] == original[1:]
+
+
+def test_empty_update_changes_nothing(restaurants_file):
+    """
+    Verify that empty updates preserve restaurant information.
+
+    An empty RestaurantUpdate model contains no explicitly
+    requested modifications.
+    """
+
+    original = load_restaurants(
+        restaurants_file
+    )
+
+    updated = update_restaurant(
+        restaurant_id=RESTAURANT_ID,
+        owner_id=OWNER_ID,
+        update_data=RestaurantUpdate(),
+        path=restaurants_file,
+    )
+
+    assert updated.model_dump() == original[0]
+
+    assert load_restaurants(
+        restaurants_file
+    ) == original
+
+
+# ============================================================
+# Restaurant Update Authorization
+# ============================================================
+
+def test_non_owner_cannot_update(restaurants_file):
+    """
+    Verify that restaurant owners cannot modify restaurants
+    belonging to other owners.
+
+    Unauthorized updates must produce HTTP 403 and preserve
+    the complete original restaurant collection.
+    """
+
+    original = load_restaurants(
+        restaurants_file
+    )
+
+    with pytest.raises(HTTPException) as error:
+        update_restaurant(
+            restaurant_id=RESTAURANT_ID,
+            owner_id=OTHER_OWNER_ID,
+            update_data=RestaurantUpdate(
+                name="Stolen Cafe",
+            ),
+            path=restaurants_file,
+        )
+
+    assert error.value.status_code == 403
+
+    assert load_restaurants(
+        restaurants_file
+    ) == original
+
+
+def test_update_nonexistent_restaurant(restaurants_file):
+    """
+    Verify that updating a missing restaurant produces 404.
+
+    An update must not create a restaurant when the
+    requested identifier does not exist.
+    """
+
+    original = load_restaurants(
+        restaurants_file
+    )
+
+    with pytest.raises(HTTPException) as error:
+        update_restaurant(
+            restaurant_id=MISSING_RESTAURANT_ID,
+            owner_id=OWNER_ID,
+            update_data=RestaurantUpdate(
+                name="New Name",
+            ),
+            path=restaurants_file,
+        )
+
+    assert error.value.status_code == 404
+
+    assert load_restaurants(
+        restaurants_file
+    ) == original
+
+
+# ============================================================
+# Rejected Update Persistence
+# ============================================================
+
+@pytest.mark.parametrize(
+    ("restaurant_id", "owner_id", "expected_status"),
+    [
+        (RESTAURANT_ID, OTHER_OWNER_ID, 403),
+        (MISSING_RESTAURANT_ID, OWNER_ID, 404),
+    ],
+    ids=[
+        "unauthorized-restaurant",
+        "missing-restaurant",
+    ],
+)
+def test_rejected_update_does_not_save(
+    restaurants_file,
+    monkeypatch,
+    restaurant_id,
+    owner_id,
+    expected_status,
+):
+    """
+    Verify that rejected updates never invoke persistence.
+
+    Both unauthorized updates and updates to nonexistent
+    restaurants must fail before the repository's save
+    function is called.
+    """
+
+    def fail_if_called(*args, **kwargs):
+        pytest.fail(
+            "Rejected restaurant update attempted to save data"
+        )
+
+    monkeypatch.setattr(
+        restaurant_service,
+        "save_restaurants",
+        fail_if_called,
+    )
+
+    with pytest.raises(HTTPException) as error:
+        update_restaurant(
+            restaurant_id=restaurant_id,
+            owner_id=owner_id,
+            update_data=RestaurantUpdate(
+                name="Invalid Update",
+            ),
+            path=restaurants_file,
+        )
+
+    assert error.value.status_code == expected_status

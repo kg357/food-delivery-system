@@ -1,11 +1,19 @@
-"""
-Role names used for authorization.
 
-These are the only roles the backend knows about. Import these
-constants instead of typing the strings, so a typo is caught
-immediately instead of silently denying access.
+"""
+Role definitions used for authentication and authorization.
+
+These constants define the account roles supported by the
+backend.
+
+Importing these constants instead of using hardcoded strings
+ensures consistent role names throughout the application
+and reduces the risk of authorization errors caused by typos.
 """
 
+
+# ============================================================
+# Account Roles
+# ============================================================
 
 CUSTOMER = "customer"
 RESTAURANT_OWNER = "restaurant_owner"

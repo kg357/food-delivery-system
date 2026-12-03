@@ -1,9 +1,24 @@
+
 """
-FastAPI route for logging in.
+FastAPI routes for user authentication.
 
-    POST /auth/login   exchange an email and password for a token
+This module provides the API endpoint through which users
+authenticate using their registered email address and password.
 
-Send the token on later requests in this header:
+Available endpoints:
+    POST /auth/login:
+        Authenticate a user and return an access token.
+
+Request and response structures are defined by the
+authentication schemas.
+
+Credential verification, account status validation, and
+access token generation are delegated to the authentication
+service.
+
+Following successful authentication, clients supply their
+access token when accessing protected endpoints using the
+following request header:
 
     Authorization: Bearer <token>
 """
@@ -15,8 +30,18 @@ from app.schemas.auth import LoginRequest, TokenResponse
 from app.services.auth_service import login
 
 
+# ============================================================
+# Router Configuration
+# ============================================================
+
+# Authentication routes are registered with the main
+# FastAPI application through this router.
 router = APIRouter()
 
+
+# ============================================================
+# User Authentication
+# ============================================================
 
 @router.post(
     "/auth/login",
@@ -30,4 +55,33 @@ router = APIRouter()
     ),
 )
 def log_in(credentials: LoginRequest):
-    return login(credentials.email, credentials.password)
+    """
+    Authenticate a user using their email address and password.
+
+    Args:
+        credentials: Validated authentication request containing
+            the user's email address and plain-text password.
+
+    Returns:
+        A TokenResponse containing the generated access token
+        and its authentication scheme.
+
+    HTTP Responses:
+        200: Authentication completed successfully.
+        401: The supplied email address or password is incorrect.
+        403: Valid credentials were supplied for a deactivated
+            account.
+        422: The request failed schema validation.
+
+    FastAPI validates incoming request data against LoginRequest
+    before invoking the route handler.
+
+    Authentication logic is delegated to the authentication
+    service, while the TokenResponse model defines the
+    structure of successful API responses.
+    """
+
+    return login(
+        credentials.email,
+        credentials.password,
+    )

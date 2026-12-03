@@ -2,35 +2,56 @@
 """
 Main entry point for the Food Delivery System backend.
 
-This module initializes the FastAPI application, configures
-CORS for the React frontend, and registers the API routers.
+This module is responsible for:
+    - Initializing the FastAPI application.
+    - Configuring Cross-Origin Resource Sharing (CORS).
+    - Registering application API routers.
+    - Registering shared exception handlers.
+
+The application provides HTTP endpoints for authentication,
+customer account management, restaurant management, menu
+operations, shopping cart management, checkout, and order
+retrieval.
 
 Run the backend from the backend/ directory using:
 
     python -m uvicorn app.main:app --reload
 
-FastAPI automatically provides interactive API documentation
-at /docs and an OpenAPI specification at /openapi.json.
+FastAPI automatically generates API documentation at:
+    /docs:
+        Interactive Swagger UI documentation.
+
+    /redoc:
+        Alternative API documentation.
+
+    /openapi.json:
+        Machine-readable OpenAPI specification.
 """
 
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes.cart import cart_error_response, router as cart_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.cart import (
+    cart_error_response,
+    router as cart_router,
+)
+from app.api.routes.checkout import router as checkout_router
 from app.api.routes.customers import router as customer_router
 from app.api.routes.health import router as health_router
 from app.api.routes.menu import router as menu_router
+from app.api.routes.orders import router as order_router
 from app.api.routes.restaurants import router as restaurant_router
-from app.api.routes.orders import (router as order_router)
 from app.services.cart_service import CartError
-from app.api.routes.checkout import router as checkout_router
+
 
 # ============================================================
 # FastAPI Application
 # ============================================================
 
+# Application metadata is included in FastAPI's automatically
+# generated OpenAPI specification and interactive documentation.
 app = FastAPI(
     title="Food Delivery System API",
     description=(
@@ -48,15 +69,21 @@ app = FastAPI(
 # Cross-Origin Resource Sharing (CORS)
 # ============================================================
 
-# CORS controls which browser-based applications may make
-# cross-origin requests to this backend.
+# During local development, the frontend and backend run
+# on separate origins:
 #
-# During local development:
 #     React/Vite frontend: http://localhost:5173
 #     FastAPI backend:     http://localhost:8000
 #
-# Since these use different ports, the browser treats them
-# as different origins.
+# Although both applications use localhost, their different
+# port numbers cause browsers to treat them as separate origins.
+#
+# CORS middleware permits the configured frontend origin to
+# communicate with the backend through browser-based requests.
+#
+# CORS is not an authentication or authorization mechanism.
+# Protected endpoints must still verify the requesting user's
+# identity and permissions independently.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -67,17 +94,48 @@ app.add_middleware(
 
 
 # ============================================================
+# Application Exception Handlers
+# ============================================================
+
+# Translate cart service exceptions into appropriate HTTP
+# responses through the shared cart exception handler.
+#
+# Registering the handler at the application level avoids
+# duplicating exception-handling logic across cart endpoints.
+app.add_exception_handler(CartError, cart_error_response)
+
+
+# ============================================================
 # API Router Registration
 # ============================================================
 
-# Each router defines endpoints for a specific responsibility.
-# include_router() adds those endpoints to the application.
+# Each router groups endpoints associated with a particular
+# area of application functionality.
+#
+# Registering these routers makes their endpoints accessible
+# through the main FastAPI application.
+
+
+# Application availability and basic health monitoring.
 app.include_router(health_router)
+
+# Restaurant browsing, filtering, creation, and modification.
 app.include_router(restaurant_router)
+
+# Restaurant menu retrieval, creation, and modification.
 app.include_router(menu_router)
+
+# Individual order retrieval and customer order histories.
 app.include_router(order_router)
+
+# Shopping cart retrieval and item management.
 app.include_router(cart_router)
-app.add_exception_handler(CartError, cart_error_response)
+
+# Customer registration and account management.
 app.include_router(customer_router)
+
+# User authentication and access token generation.
 app.include_router(auth_router)
+
+# Shopping cart validation, checkout, and order creation.
 app.include_router(checkout_router)

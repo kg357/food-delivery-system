@@ -1,40 +1,107 @@
+
+"""
+FastAPI routes for customer order retrieval.
+
+This module provides endpoints for retrieving individual
+orders and customer order histories.
+
+Available endpoints:
+    GET /orders/{order_id}:
+        Retrieve an individual order.
+
+    GET /customers/{customer_id}/orders:
+        Retrieve all orders associated with a customer.
+
+Both endpoints require authentication with the customer role.
+
+Customers may retrieve only their own orders and order
+histories. Ownership checks are performed within the route
+handlers using the authenticated user's identifier.
+
+Order retrieval is delegated to the order service, while
+persistent storage is handled by the order repository.
+
+Order creation is handled separately by the checkout routes.
+"""
+
+
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.dependencies import CUSTOMER, require_role
-from app.services.order_service import get_order, get_orders_by_customer
+from app.services.order_service import (
+    get_order,
+    get_orders_by_customer,
+)
+
+
+# ============================================================
+# Router Configuration
+# ============================================================
 
 router = APIRouter()
+
+
+# ============================================================
+# Individual Order Retrieval
+# ============================================================
 
 @router.get("/orders/{order_id}")
 def order_details(
     order_id: str,
-    user: dict = Depends(require_role(CUSTOMER))  # noqa: B008
-    ):
+    user: dict = Depends(require_role(CUSTOMER)),  # noqa: B008
+):
     """
-    Retrieve an order by its ID.
+    Retrieve an individual order belonging to the customer.
 
     Args:
-        order_id (str): The ID of the order to retrieve.
+        order_id: Unique identifier of the requested order.
+        user: Authenticated customer's account information.
 
     Returns:
-        A dictionary representing the order if found, otherwise raises an HTTPException.
+        A dictionary representing the requested order.
+
+    HTTP Responses:
+        200: The order was successfully retrieved.
+        401: Authentication credentials are missing or invalid.
+        403: The user does not have the customer role or does
+            not own the requested order, or is inactive.
+        404: The requested order does not exist.
+
+    The order is retrieved before ownership is verified
+    because its customer association is contained within
+    the stored order record.
+
+    Customer identity is established through the authentication
+    dependency rather than an identifier supplied by the client.
     """
+
     try:
         order = get_order(order_id)
 
-        if(order["customer_id"] != user["id"]):
+        # Prevent customers from accessing orders associated
+        # with another customer's account.
+        if order["customer_id"] != user["id"]:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to access this order."
+                detail="You do not have permission to access this order.",
             )
-        return order
-    
-    except ValueError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
 
+        return order
+
+    except ValueError as error:
+        # Translate a missing-order service error into
+        # an HTTP missing-resource response.
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
+
+
+# ============================================================
+# Customer Order History Retrieval
+# ============================================================
 
 @router.get("/customers/{customer_id}/orders")
-
 def customer_orders(
     customer_id: str,
     user: dict = Depends(  # noqa: B008
@@ -42,16 +109,33 @@ def customer_orders(
     ),
 ):
     """
-        Retrieve all orders for a specific customer.
-    
-        Args:
-            customer_id (str): The ID of the customer whose orders to retrieve.
-    
-        Returns:
-            A list of dictionaries representing the orders for the specified customer.
-        """
-    if customer_id != user["id"]:
+    Retrieve the authenticated customer's complete order history.
 
+    Args:
+        customer_id: Identifier of the customer whose order
+            history is being requested.
+        user: Authenticated customer's account information.
+
+    Returns:
+        A list of order dictionaries associated with the
+        supplied customer identifier.
+
+        An empty list if the customer has no recorded orders.
+
+    HTTP Responses:
+        200: The order history was successfully retrieved.
+        401: Authentication credentials are missing or invalid.
+        403: The user does not have the customer role, requests
+            another customer's order history, or is inactive.
+
+    Unlike individual order retrieval, the requested customer
+    identifier is available directly from the URL. Ownership
+    can therefore be verified before accessing order storage.
+    """
+
+    # Compare the requested account identifier against the
+    # authenticated user's identity before retrieving orders.
+    if customer_id != user["id"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
@@ -60,6 +144,4 @@ def customer_orders(
             ),
         )
 
-    return get_orders_by_customer(
-        customer_id
-    )
+    return get_orders_by_customer(customer_id)

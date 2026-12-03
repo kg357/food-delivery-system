@@ -1,4 +1,30 @@
-import json
+
+"""
+Tests for the order service layer.
+
+These tests verify:
+    - Retrieval of individual orders.
+    - Rejection of nonexistent order identifiers.
+    - Retrieval of customer-specific order histories.
+    - Exclusion of orders belonging to other customers.
+    - Handling customers without recorded orders.
+    - Handling empty order storage.
+    - Preservation of persistent order records during retrieval.
+
+The actual order service and repository implementations
+are used with isolated temporary JSON storage.
+
+Repository references within the service are redirected
+to temporary storage because their default storage paths
+are established when the functions are defined.
+
+Service functions are invoked directly without submitting
+HTTP requests through FastAPI.
+
+Order ownership authorization is tested separately in
+the order API route tests.
+"""
+
 
 import pytest
 
@@ -8,126 +34,226 @@ from app.services.order_service import (
 )
 
 
+# ============================================================
+# Test Constants
+# ============================================================
+
+CUSTOMER_ID = "customer-1"
+OTHER_CUSTOMER_ID = "customer-2"
+CUSTOMER_WITHOUT_ORDERS = "customer-3"
+
+ORDER_ID = "order-1"
+MISSING_ORDER_ID = "missing-order"
+
+
+# ============================================================
+# Individual Order Retrieval
+# ============================================================
+
 def test_get_order_returns_matching_order(
-    tmp_path,
-    monkeypatch,
+    populated_order_storage,
+    order_data,
 ):
     """
-    Verify that an existing order can be retrieved.
+    Verify that the service retrieves the requested order.
+
+    The complete stored order record should be returned,
+    including purchased items, monetary totals, order
+    status, and historical account snapshots.
     """
 
-    order = {
-        "id": "order-1",
-        "customer_id": "customer-1",
-        "restaurant_id": 1,
-        "items": [],
-        "subtotal": 15.0,
-        "total": 15.0,
-    }
+    result = get_order(ORDER_ID)
 
-    test_file = tmp_path / "orders.json"
-
-    test_file.write_text(
-        json.dumps([order])
-    )
-
-    from app import repositories
-    from app.repositories import order_repository
-
-    monkeypatch.setattr(
-        order_repository,
-        "ORDERS_FILE",
-        test_file,
-    )
-
-    result = order_repository.load_order_by_id(
-        "order-1",
-        test_file,
-    )
-
-    assert result["id"] == "order-1"
+    assert result == order_data[0]
 
 
-def test_get_order_raises_error_for_missing_order():
+@pytest.mark.parametrize(
+    ("order_id", "record_index"),
+    [
+        ("order-2", 1),
+        ("order-3", 2),
+    ],
+)
+def test_get_order_returns_correct_record(
+    populated_order_storage,
+    order_data,
+    order_id,
+    record_index,
+):
     """
-    Verify that requesting a missing order
-    raises ValueError.
+    Verify that order retrieval respects the supplied ID.
+
+    Retrieving an order must not simply return the first
+    record in persistent storage.
+    """
+
+    result = get_order(order_id)
+
+    assert result == order_data[record_index]
+
+
+# ============================================================
+# Missing Order Handling
+# ============================================================
+
+def test_get_order_raises_error_for_missing_order(
+    populated_order_storage,
+):
+    """
+    Verify that requesting a nonexistent order raises ValueError.
+
+    The repository returns None when no matching order exists.
+
+    The order service is responsible for converting that
+    result into a descriptive business-level exception.
     """
 
     with pytest.raises(
         ValueError,
         match="Order not found",
     ):
-
-        get_order(
-            "missing-order"
-        )
+        get_order(MISSING_ORDER_ID)
 
 
-def test_get_orders_by_customer_returns_matching_orders(
-    tmp_path,
+def test_get_order_from_empty_storage_raises_error(
+    isolated_order_storage,
 ):
     """
-    Verify that customer order history
-    only contains that customer's orders.
+    Verify that individual retrieval handles empty storage.
+
+    Requesting an order from an empty collection must
+    produce the same missing-order exception as requesting
+    an unknown identifier from a populated collection.
     """
 
-    orders = [
-
-        {
-            "id": "order-1",
-            "customer_id": "customer-1",
-            "restaurant_id": 1,
-            "items": [],
-            "subtotal": 10.0,
-            "total": 10.0,
-        },
-
-        {
-            "id": "order-2",
-            "customer_id": "customer-2",
-            "restaurant_id": 2,
-            "items": [],
-            "subtotal": 20.0,
-            "total": 20.0,
-        },
-
-    ]
-
-    test_file = tmp_path / "orders.json"
-
-    test_file.write_text(
-        json.dumps(orders)
-    )
-
-    from app.repositories.order_repository import (
-        load_orders_by_customer,
-    )
-
-    result = load_orders_by_customer(
-        "customer-1",
-        test_file,
-    )
-
-    assert len(result) == 1
-
-    assert (
-        result[0]["customer_id"]
-        == "customer-1"
-    )
+    with pytest.raises(
+        ValueError,
+        match="Order not found",
+    ):
+        get_order(ORDER_ID)
 
 
-def test_get_orders_by_customer_returns_empty_list():
+# ============================================================
+# Customer Order History Retrieval
+# ============================================================
+
+@pytest.mark.parametrize(
+    ("customer_id", "record_indices"),
+    [
+        (
+            CUSTOMER_ID,
+            [0, 2],
+        ),
+        (
+            OTHER_CUSTOMER_ID,
+            [1],
+        ),
+    ],
+    ids=[
+        "multiple-orders",
+        "single-order",
+    ],
+)
+def test_get_orders_by_customer_returns_matching_orders(
+    populated_order_storage,
+    order_data,
+    customer_id,
+    record_indices,
+):
     """
-    Verify that an unknown customer
-    receives an empty order history.
+    Verify that customer order histories contain only
+    the requested customer's orders.
+
+    The sample data contains multiple customers and
+    restaurants.
+
+    Customer-specific retrieval must include every
+    associated order while excluding unrelated records.
     """
 
     result = get_orders_by_customer(
-        "unknown-customer"
+        customer_id
     )
 
-    assert isinstance(
-        result,
-        list,
+    expected = [
+        order_data[index]
+        for index in record_indices
+    ]
+
+    assert isinstance(result, list)
+    assert result == expected
+
+    assert all(
+        order["customer_id"] == customer_id
+        for order in result
+    )
+
+
+# ============================================================
+# Empty Order History Handling
+# ============================================================
+
+def test_get_orders_by_customer_returns_empty_list(
+    populated_order_storage,
+):
+    """
+    Verify that customers without orders receive an empty list.
+
+    Other customers have existing orders in storage, but
+    none belong to the requested customer.
+
+    An empty order history is a valid result and should
+    not raise a missing-resource exception.
+    """
+
+    result = get_orders_by_customer(
+        CUSTOMER_WITHOUT_ORDERS
+    )
+
+    assert result == []
+
+
+def test_get_customer_orders_from_empty_storage(
+    isolated_order_storage,
+):
+    """
+    Verify that order history retrieval supports empty storage.
+
+    When no orders have been recorded, the service should
+    return an empty collection for the requested customer.
+    """
+
+    result = get_orders_by_customer(
+        CUSTOMER_ID
+    )
+
+    assert result == []
+
+
+# ============================================================
+# Order Retrieval and Data Preservation
+# ============================================================
+
+def test_order_retrieval_does_not_modify_storage(
+    populated_order_storage,
+):
+    """
+    Verify that order retrieval does not modify saved records.
+
+    Individual retrieval and customer history retrieval
+    are read-only operations.
+
+    The contents of the persistent storage file should
+    remain unchanged after both operations.
+    """
+
+    original = populated_order_storage.read_bytes()
+
+    get_order(ORDER_ID)
+
+    get_orders_by_customer(CUSTOMER_ID)
+
+    assert (
+        populated_order_storage.read_bytes()
+        == original
     )

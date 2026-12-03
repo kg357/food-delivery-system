@@ -1,6 +1,6 @@
 # Food Delivery System
 
-**Team:** Thinkers
+**Team:** Team 25
 **Requirements:** Python 3.14.7
 
 ## Implemented Features

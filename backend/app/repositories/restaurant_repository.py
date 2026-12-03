@@ -1,15 +1,18 @@
 
 """
-Repository functions for restaurant JSON persistence.
+Repository functions for restaurant data persistence.
 
-The repository layer is responsible for reading and writing
-restaurant records stored in backend/data/restaurants.json.
+The restaurant repository is responsible for:
+    - Loading restaurant records from JSON storage.
+    - Saving the complete collection of restaurant records.
+    - Retrieving individual restaurants by their identifiers.
 
-It does not perform HTTP request handling or business logic.
-Those responsibilities belong to the route and service layers.
+The repository handles data access and persistence, while
+business-level validation, authorization, and HTTP request
+handling belong to the service and route layers.
 
-An optional file path allows tests to use temporary JSON files
-without modifying the application's development data.
+Optional storage paths allow tests to use isolated JSON
+files without modifying the application's development data.
 """
 
 
@@ -20,34 +23,57 @@ from app.core.config import RESTAURANTS_FILE
 
 
 # ============================================================
-# Loading Restaurants
+# Restaurant Data Loading and Persistence
 # ============================================================
 
 def load_restaurants(path: Path = RESTAURANTS_FILE) -> list[dict]:
     """
-    Load all restaurant records from a JSON file.
+    Load all restaurant records from JSON storage.
 
     Args:
         path: Location of the restaurant JSON file.
             Defaults to the configured restaurants file.
 
     Returns:
-        A list of dictionaries containing restaurant records.
+        A list of dictionaries representing stored restaurants.
+
         An empty JSON array produces an empty list.
 
     Raises:
-        FileNotFoundError: If the requested file does not exist.
+        FileNotFoundError: If the storage file does not exist.
         json.JSONDecodeError: If the file contains invalid JSON.
     """
 
-    # The with statement automatically closes the file.
-    # json.load() converts JSON file contents into Python data.
     with path.open(encoding="utf-8") as file:
         return json.load(file)
 
 
+def save_restaurants(
+    restaurants: list[dict],
+    path: Path = RESTAURANTS_FILE,
+) -> None:
+    """
+    Persist the complete collection of restaurant records.
+
+    Args:
+        restaurants: List of restaurant dictionaries to save.
+        path: Destination JSON file.
+
+    This operation replaces the contents of the existing
+    storage file with the supplied collection.
+
+    The caller is responsible for validating restaurant
+    information before passing it to the repository.
+    """
+
+    # Indentation keeps stored records human-readable
+    # during development and debugging.
+    with path.open("w", encoding="utf-8") as file:
+        json.dump(restaurants, file, indent=2)
+
+
 # ============================================================
-# Retrieving Individual Restaurants
+# Individual Restaurant Retrieval
 # ============================================================
 
 def load_restaurant_by_id(
@@ -55,7 +81,7 @@ def load_restaurant_by_id(
     path: Path = RESTAURANTS_FILE,
 ) -> dict | None:
     """
-    Retrieve a restaurant using its unique ID.
+    Retrieve an individual restaurant by its unique identifier.
 
     Args:
         restaurant_id: Identifier of the requested restaurant.
@@ -63,11 +89,11 @@ def load_restaurant_by_id(
 
     Returns:
         The matching restaurant dictionary if found.
-        None if no restaurant has the requested ID.
+        None if no restaurant has the supplied identifier.
 
     The repository returns None rather than raising an HTTP
-    exception. The service layer decides how missing
-    restaurants should be handled.
+    exception. The service layer determines how missing
+    restaurant records should be handled.
     """
 
     restaurants = load_restaurants(path)
@@ -77,31 +103,3 @@ def load_restaurant_by_id(
             return restaurant
 
     return None
-
-
-# ============================================================
-# Saving Restaurants
-# ============================================================
-
-def save_restaurants(
-    restaurants: list[dict],
-    path: Path = RESTAURANTS_FILE,
-) -> None:
-    """
-    Save a complete collection of restaurants to JSON.
-
-    Args:
-        restaurants: Restaurant records to persist.
-        path: Destination JSON file.
-
-    The existing file is overwritten with the supplied
-    restaurant collection.
-
-    indent=2 makes the JSON readable when inspecting
-    stored records during development.
-    """
-
-    # Opening with "w" replaces the file's existing contents.
-    # json.dump() writes Python data as JSON.
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(restaurants, file, indent=2)

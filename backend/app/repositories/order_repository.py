@@ -1,68 +1,177 @@
+
+"""
+Repository functions for order data persistence.
+
+The order repository is responsible for:
+    - Loading and saving order records.
+    - Persisting newly created orders.
+    - Retrieving individual orders by their identifiers.
+    - Retrieving all orders associated with a customer.
+
+Orders are associated with customers and restaurants through
+their customer_id and restaurant_id fields.
+
+The repository handles storage and retrieval without
+performing checkout calculations, order validation,
+authorization, or HTTP request handling.
+
+Optional storage paths allow tests to use isolated JSON
+files without modifying the application's development data.
+"""
+
+
 import json
 from pathlib import Path
 
 from app.core.config import ORDERS_FILE
 
 
+# ============================================================
+# Order Data Loading and Persistence
+# ============================================================
+
 def load_orders(path: Path = ORDERS_FILE) -> list:
     """
-    Load orders from a JSON file.
+    Load all order records from JSON storage.
 
     Args:
-        path (Path): The path to the JSON file containing orders.
+        path: Location of the orders JSON file.
 
     Returns:
-        A list of order dictionaries.
+        A list of dictionaries representing stored orders.
+
+    Raises:
+        FileNotFoundError: If the storage file does not exist.
+        json.JSONDecodeError: If the file contains invalid JSON.
     """
+
     with path.open(encoding="utf-8") as file:
         return json.load(file)
 
 
-def save_orders(orders: list[dict], path: Path = ORDERS_FILE):
+def save_orders(
+    orders: list[dict],
+    path: Path = ORDERS_FILE,
+):
+    """
+    Persist the complete collection of order records.
+
+    Args:
+        orders: List of order dictionaries to save.
+        path: Destination JSON file.
+
+    This operation replaces the contents of the existing
+    storage file with the supplied collection.
+
+    The caller is responsible for ensuring that the records
+    contain valid, JSON-serializable order information.
+    """
+
+    # Indentation keeps stored records human-readable
+    # during development and debugging.
     with path.open("w", encoding="utf-8") as file:
         json.dump(orders, file, indent=4)
 
-def create_order(order: dict, path: Path = ORDERS_FILE):
+
+# ============================================================
+# Order Creation
+# ============================================================
+
+def create_order(
+    order: dict,
+    path: Path = ORDERS_FILE,
+):
     """
-    Create a new order and save it to the JSON file.
+    Persist a newly created order.
 
     Args:
-        order (dict): The order data to be saved.
-        path (Path): The path to the JSON file containing orders.
+        order: Dictionary containing the order information.
+        path: Location of the orders JSON file.
+
+    Returns:
+        The newly persisted order dictionary.
+
+    Order identifiers, customer and restaurant associations,
+    item information, and calculated prices must be supplied
+    by the caller.
+
+    The repository does not generate or validate these values.
     """
+
+    # Load existing orders so that historical records are
+    # preserved when the updated collection is saved.
     orders = load_orders(path)
+
     orders.append(order)
+
+    # Persist the complete updated order collection.
     save_orders(orders, path)
 
     return order
 
-def load_order_by_id(order_id: str, path: Path = ORDERS_FILE):
+
+# ============================================================
+# Individual Order Retrieval
+# ============================================================
+
+def load_order_by_id(
+    order_id: str,
+    path: Path = ORDERS_FILE,
+):
     """
-    Load an order by its ID from a JSON file.
+    Retrieve an individual order by its unique identifier.
 
     Args:
-        order_id (str): The ID of the order to retrieve.
-        path (Path): The path to the JSON file containing orders.
+        order_id: Unique identifier of the requested order.
+        path: Location of the orders JSON file.
 
     Returns:
-        A dictionary representing the order if found, otherwise None.
+        The matching order dictionary if found.
+        None if no matching order exists.
+
+    This operation does not verify whether the requesting
+    user is authorized to access the order.
     """
+
     orders = load_orders(path)
+
     for order in orders:
         if order["id"] == order_id:
             return order
+
     return None
 
-def load_orders_by_customer(customer_id: str, path: Path = ORDERS_FILE):
+
+# ============================================================
+# Customer Order Retrieval
+# ============================================================
+
+def load_orders_by_customer(
+    customer_id: str,
+    path: Path = ORDERS_FILE,
+):
     """
-    Load all orders for a specific customer from a JSON file.
+    Retrieve all orders associated with a specific customer.
 
     Args:
-        customer_id (str): The ID of the customer whose orders to retrieve.
-        path (Path): The path to the JSON file containing orders.
+        customer_id: Unique identifier of the customer.
+        path: Location of the orders JSON file.
 
     Returns:
-        A list of dictionaries representing the orders for the specified customer.
+        A list of order dictionaries associated with the
+        supplied customer identifier.
+
+        An empty list if no matching orders exist.
+
+    The caller is responsible for verifying that the
+    requesting user is authorized to access these records.
     """
+
     orders = load_orders(path)
-    return [order for order in orders if order["customer_id"] == customer_id]
+
+    # Include only orders associated with the requested customer.
+    return [
+        order
+        for order in orders
+        if order["customer_id"] == customer_id
+    ]
