@@ -22,138 +22,74 @@ class CheckoutValidationError(
 def validate_checkout(
     customer_id: str,
     user: dict,
-):
+    repository: CartRepository | None = None
+) -> dict:
     """
-    Perform checkout validation before
-    creating an order.
+    Validate the customer and cart, re-check menu items,
+    and recalculate prices from current menu data.
     """
-
-    # =====================================
-    # G1.1
-    # =====================================
+    if repository is None:
+        repository = CartRepository()
 
     if user["role"] != CUSTOMER:
+        raise CheckoutValidationError("Only customers may checkout")
 
-        raise CheckoutValidationError(
-            "Only customers may checkout"
-        )
-
-    if not user["active"]:
-
-        raise CheckoutValidationError(
-            "Customer account is inactive"
-        )
+    if not user["active"]: 
+        raise CheckoutValidationError("Customer account is inactive")
 
     if user["id"] != customer_id:
-
-        raise CheckoutValidationError(
-            "You do not own this cart"
-        )
-
-
-    repository = CartRepository()
+        raise CheckoutValidationError("You do not own this cart")
 
     cart = repository.get(customer_id)
-
     if cart is None:
-
-        raise CheckoutValidationError(
-            "Active cart not found"
-        )
+        raise CheckoutValidationError("Active cart not found")
 
     if not cart.items:
-
-        raise CheckoutValidationError(
-            "Cannot checkout an empty cart"
-        )
+        raise CheckoutValidationError("Cannot checkout an empty cart")
 
     if cart.restaurant_id is None:
+        raise CheckoutValidationError("Cart is missing a restaurant")
 
-        raise CheckoutValidationError(
-            "Cart restaurant missing"
-        )
-
-
-    subtotal = Decimal("0.00")
 
     validated_items = []
+    subtotal = Decimal("0.00")
 
     for cart_item in cart.items:
-
         try:
-
-            menu_item = (
-                get_menu_item_for_restaurant(
-                    cart.restaurant_id,
-                    cart_item.item_id,
-                )
-            )
+            menu_item = get_menu_item_for_restaurant(cart.restaurant_id, cart_item.item_id)
 
         except ValueError as error:
-
-            raise CheckoutValidationError(
-                str(error)
-            ) from error
+            raise CheckoutValidationError(str(error)) from error
 
         if not menu_item["available"]:
+            raise CheckoutValidationError(f"{menu_item['name']} is unavailable")
 
-            raise CheckoutValidationError(
-                f"{menu_item['name']} is unavailable"
-            )
-
-        current_price = Decimal(
-            str(menu_item["price"])
-        ).quantize(
+        current_price = Decimal(str(menu_item["price"])).quantize(
             Decimal("0.01"),
             rounding=ROUND_HALF_UP,
         )
 
-        line_total = (
-            current_price
-            * cart_item.quantity
-        )
-
+        line_total = current_price * cart_item.quantity
         subtotal += line_total
 
-        validated_items.append(
-            {
-                "item_id":
-                    menu_item["id"],
-
-                "name":
-                    menu_item["name"],
-
-                "description":
-                    menu_item["description"],
-
-                "quantity":
-                    cart_item.quantity,
-
-                "unit_price":
-                    float(current_price),
-
-                "total_price":
-                    float(line_total),
+        validated_items.append({
+            "item_id": menu_item["id"],
+            "name": menu_item["name"],
+            "description": menu_item["description"],
+            "quantity": cart_item.quantity,
+            "unit_price": float(current_price),
+            "total_price": float(line_total),
             }
         )
 
     total = subtotal
 
     return {
-        "customer_id":
-            customer_id,
-
-        "restaurant_id":
-            cart.restaurant_id,
-
-        "items":
-            validated_items,
-
-        "subtotal":
-            float(subtotal),
-
-        "total":
-            float(total),
+        "customer_id": customer_id,
+        "restaurant_id": cart.restaurant_id,
+        "items": validated_items,
+        "subtotal": float(subtotal),
+        "total": float(total),
     }
 
 
@@ -163,15 +99,13 @@ def checkout(
     cart_service: CartService | None = None,
 ) -> Order:
     """
-    G1.9–G1.12, G1.14
-    Validate the cart, create and persist an order with historical data,
-    clear the cart only after successful persistence, and return the order.
+    Validate the cart, create and persist an order,
+    then clear the cart only after success.
     """
     if cart_service is None:
         cart_service = CartService(CartRepository())
 
-    # G1.1–G1.5 (your existing validation + historical snapshot)
-    validated = validate_checkout(customer_id, user)
+    validated = validate_checkout(customer_id, user, repository=cart_service.repository)
 
     order_data = {
         "id": generate_order_id(),
@@ -180,18 +114,16 @@ def checkout(
         "items": validated["items"],
         "subtotal": validated["subtotal"],
         "total": validated["total"],
+        "status": "placed", #initial status for later epics
     }
 
-    # G1.11 – persist first
     try:
         create_order(order_data)
     except Exception as error:
         raise CheckoutValidationError(
             f"Failed to save order: {error}"
         ) from error
-
-    # G1.12 – clear cart only after success
+    
     cart_service.clear(customer_id, user)
 
-    # G1.14
     return Order(**order_data)
