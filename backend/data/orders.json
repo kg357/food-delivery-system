@@ -1,1 +1,28 @@
-[]
+[
+    {
+        "id": "8a056327-437b-4ebc-bb95-1413fd04cd0d",
+        "customer_id": "800ba290-e6d2-4241-8daf-30afeca97b22",
+        "restaurant_id": 3,
+        "items": [
+            {
+                "item_id": "cc79920b-214c-4ff4-9115-2ef5bd805db8",
+                "name": "Garlic Naan",
+                "description": "Fresh-baked flatbread brushed with garlic butter",
+                "quantity": 1,
+                "unit_price": 4.0,
+                "total_price": 4.0
+            }
+        ],
+        "subtotal": 4.0,
+        "total": 4.0,
+        "status": "placed",
+        "customer_snapshot": {
+            "name": "Test1",
+            "address": "123 Main Street"
+        },
+        "restaurant_snapshot": {
+            "name": "Spice Route",
+            "address": "789 Pine Rd"
+        }
+    }
+]

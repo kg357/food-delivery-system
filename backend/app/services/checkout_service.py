@@ -11,6 +11,8 @@ from app.services.cart_service import CartService
 from app.services.menu_service import (
     get_menu_item_for_restaurant,
 )
+from app.services.customer_service import get_customer
+from app.services.restaurant_service import get_restaurant_by_id
 
 
 class CheckoutValidationError(
@@ -107,6 +109,9 @@ def checkout(
 
     validated = validate_checkout(customer_id, user, repository=cart_service.repository)
 
+    customer = get_customer(customer_id, user)
+    restaurant = get_restaurant_by_id(validated["restaurant_id"])
+
     order_data = {
         "id": generate_order_id(),
         "customer_id": validated["customer_id"],
@@ -115,6 +120,14 @@ def checkout(
         "subtotal": validated["subtotal"],
         "total": validated["total"],
         "status": "placed", #initial status for later epics
+        "customer_snapshot": {
+            "name": customer.name,
+            "address": customer.address,
+        },
+        "restaurant_snapshot": {
+            "name": restaurant.name,
+            "address": restaurant.address,
+        },
     }
 
     try:
