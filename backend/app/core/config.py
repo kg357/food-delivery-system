@@ -1,9 +1,15 @@
 
 """
-Central configuration for backend data file locations.
+Central configuration for the backend application.
 
-These paths are used by the repository layer to read and
-write restaurant and menu information stored in JSON files.
+This module defines:
+    - Application and data directory locations.
+    - JSON file paths used by the repository layer.
+    - Authentication and access token settings.
+
+Centralizing configuration allows application components
+to share consistent settings without duplicating values
+or hardcoding file paths throughout the backend.
 """
 
 
@@ -15,12 +21,11 @@ from pathlib import Path
 # Project Directories
 # ============================================================
 
-# __file__ is the location of this config.py file.
-# resolve() converts it to an absolute path.
-# Moving up three parent directories gives the backend folder.
+# Resolve the backend directory relative to this configuration
+# file, independently of the terminal's working directory.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-# The data directory is located directly inside backend/.
+# Directory containing the application's persistent JSON data.
 DATA_DIR = BASE_DIR / "data"
 
 
@@ -37,9 +42,11 @@ MENU_ITEMS_FILE = DATA_DIR / "menu_items.json"
 # Order records, including customer information and order details.
 ORDERS_FILE = DATA_DIR / "orders.json"
 
-# Active shopping carts keyed by customer ID.
+# Active shopping carts associated with customers.
 CARTS_FILE = DATA_DIR / "carts.json"
-# Customer and staff accounts, including hashed passwords.
+
+# Customer and staff accounts, including roles, account status,
+# and hashed passwords.
 CUSTOMERS_FILE = DATA_DIR / "customers.json"
 
 
@@ -47,16 +54,18 @@ CUSTOMERS_FILE = DATA_DIR / "customers.json"
 # Authentication Settings
 # ============================================================
 
-# Secret used to sign login tokens. Anyone who knows it can forge a
-# token, so real deployments must set the JWT_SECRET environment
-# variable. The default below only exists so the project runs locally.
+# Secret used to sign and verify JSON Web Tokens.
+#
+# Production deployments must provide a secure JWT_SECRET
+# environment variable. The default value is intended only
+# for local development and testing.
 JWT_SECRET = os.environ.get(
     "JWT_SECRET",
     "development-only-secret-change-before-deploying",
 )
 
-# HS256 signs and verifies tokens with the same secret.
+# HS256 uses the same secret to sign and verify access tokens.
 JWT_ALGORITHM = "HS256"
 
-# How long a login token stays valid, in minutes.
+# Access tokens expire 60 minutes after they are issued.
 ACCESS_TOKEN_EXPIRE_MINUTES = 60

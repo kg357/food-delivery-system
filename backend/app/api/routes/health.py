@@ -1,17 +1,33 @@
 
 """
-FastAPI route for checking application health.
+FastAPI routes for application health monitoring.
 
-The health endpoint provides a simple way to verify that
-the backend server is running and responding to HTTP requests.
+This module provides a lightweight endpoint for verifying
+that the backend application is running and responding
+to HTTP requests.
 
-Unlike restaurant and menu endpoints, this route does not
-require the service or repository layers.
+Available endpoints:
+    GET /health:
+        Return the application's basic health status.
+
+The health endpoint is publicly accessible and does not
+require authentication.
+
+Unlike endpoints responsible for application data, this
+endpoint does not depend on the service or repository layers.
+
+A successful response confirms basic application availability
+but does not establish the health of persistent storage or
+other application components.
 """
 
 
 from fastapi import APIRouter
 
+
+# ============================================================
+# Router Configuration
+# ============================================================
 
 router = APIRouter()
 
@@ -33,14 +49,23 @@ def health():
     Return the application's basic health status.
 
     Returns:
-        A JSON response containing {"status": "OK"}.
+        A dictionary containing the application's status.
 
-    FastAPI automatically serializes the returned Python
-    dictionary into JSON and responds with HTTP 200.
+    HTTP Responses:
+        200: The application is running and responding
+            to HTTP requests.
 
-    This endpoint checks that the application can respond
-    to requests; it does not verify database or storage health.
+    FastAPI automatically serializes the returned dictionary
+    into a JSON response.
+
+    This endpoint may be used by development tools,
+    deployment services, or monitoring systems to check
+    basic backend availability.
+
+    It does not verify the existence, accessibility, or
+    integrity of persistent JSON storage.
     """
+
     return {
         "status": "OK"
     }

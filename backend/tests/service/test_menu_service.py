@@ -2,24 +2,28 @@
 """
 Tests for the menu service layer.
 
-The menu service handles business logic between the API routes
-and the menu repository.
-
 These tests verify:
-    - Adding menu items to existing restaurants.
-    - Rejecting menu creation for nonexistent restaurants.
-    - Editing existing menu items.
-    - Preventing edits under an incorrect restaurant ID.
-    - Retrieving restaurant menus.
-    - Retrieving individual menu items.
-    - Handling missing restaurants and menu items.
+    - Creating menu items for existing restaurants.
+    - Assigning menu items to the correct restaurant.
+    - Persistence of newly created menu items.
+    - Rejection of menu creation for nonexistent restaurants.
+    - Updating existing menu item information.
+    - Preservation of unrelated menu item properties.
+    - Rejection of updates targeting missing restaurants
+      or menu items.
+    - Restaurant-specific menu retrieval.
+    - Handling empty restaurant menus.
+    - Retrieval of individual menu items.
+    - Enforcement of restaurant and menu item associations.
 
-Tests use temporary JSON files so the application's
-development data is never modified.
+The actual menu service and repository implementations
+are used with isolated temporary JSON storage.
+
+Restaurant association checks verify relationships between
+stored records. They do not authenticate users or establish
+restaurant ownership authorization.
 """
 
-
-import json
 
 import pytest
 
@@ -33,225 +37,401 @@ from app.services.menu_service import (
 
 
 # ============================================================
-# Menu Item Creation
+# Test Constants
 # ============================================================
 
-def test_add_menu_item_existing_restaurant(tmp_path):
-    """
-    Verify that a menu item can be added to an existing restaurant.
+RESTAURANT_ID = 1
+OTHER_RESTAURANT_ID = 2
+EMPTY_RESTAURANT_ID = 3
+MISSING_RESTAURANT_ID = 99
 
-    The service should associate the item with Restaurant 1
-    and persist the item to JSON storage.
+ITEM_ID = "item-a"
+MISSING_ITEM_ID = "does-not-exist"
+
+
+# ============================================================
+# Test Fixtures
+# ============================================================
+
+@pytest.fixture
+def empty_menu_files(restaurants_file, tmp_path):
+    """
+    Provide existing restaurants with empty menu storage.
+
+    The shared restaurants_file fixture supplies valid
+    restaurant records.
+
+    An independent empty menu file allows menu creation
+    and missing-item operations to be tested.
     """
 
-    # tmp_path provides a temporary directory unique to this test.
-    restaurants_file = tmp_path / "restaurants.json"
     menu_items_file = tmp_path / "menu_items.json"
 
-    restaurants_file.write_text(
-        json.dumps([
-            {"id": 1, "name": "Test Restaurant"}
-        ]),
+    menu_items_file.write_text(
+        "[]",
         encoding="utf-8",
     )
 
-    # Start with an empty menu so the created item is easy to verify.
-    menu_items_file.write_text("[]", encoding="utf-8")
+    return restaurants_file, menu_items_file
 
-    new_item = add_menu_item(
-        restaurant_id=1,
-        item_data={
-            "name": "Burger",
-            "description": "Beef burger",
-            "price": 12.99,
-            "available": True,
-        },
+
+@pytest.fixture
+def new_menu_item():
+    """
+    Provide valid menu item creation information.
+
+    Each test receives an independent dictionary so
+    individual properties may be modified without
+    affecting subsequent tests.
+    """
+
+    return {
+        "name": "Burger",
+        "description": "Beef burger",
+        "price": 12.99,
+        "available": True,
+    }
+
+
+# ============================================================
+# Menu Item Creation
+# ============================================================
+
+def test_add_menu_item_existing_restaurant(
+    empty_menu_files,
+    new_menu_item,
+):
+    """
+    Verify that a menu item can be created for an
+    existing restaurant.
+
+    The new record must contain the supplied properties,
+    an item identifier, and the associated restaurant ID.
+
+    The complete record must also be persisted.
+    """
+
+    restaurants_file, menu_items_file = empty_menu_files
+
+    item = add_menu_item(
+        restaurant_id=RESTAURANT_ID,
+        item_data=new_menu_item,
         restaurants_path=restaurants_file,
         menu_items_path=menu_items_file,
     )
 
-    assert new_item["name"] == "Burger"
-    assert new_item["restaurant_id"] == 1
+    assert item["name"] == "Burger"
+    assert item["description"] == "Beef burger"
+    assert item["price"] == 12.99
+    assert item["available"] is True
+    assert item["restaurant_id"] == RESTAURANT_ID
+    assert item["id"]
 
-    # Reload from disk to confirm the item was saved.
-    assert len(load_menu_items(menu_items_file)) == 1
+    saved = load_menu_items(
+        menu_items_file
+    )
+
+    assert len(saved) == 1
+    assert saved[0] == item
 
 
-def test_add_menu_item_nonexistent_restaurant(tmp_path):
+def test_add_menu_item_preserves_existing_items(
+    data_files,
+    new_menu_item,
+):
     """
-    Verify that adding an item to a nonexistent restaurant fails.
+    Verify that menu creation preserves existing menu records.
 
-    The service should raise a ValueError and must not create
-    a menu item when the restaurant cannot be found.
+    Adding an item must append a new record without
+    modifying existing items or reusing their identifiers.
     """
-    restaurants_file = tmp_path / "restaurants.json"
-    menu_items_file = tmp_path / "menu_items.json"
 
-    restaurants_file.write_text("[]", encoding="utf-8")
-    menu_items_file.write_text("[]", encoding="utf-8")
+    restaurants_file, menu_items_file = data_files
 
-    # pytest.raises() checks that the expected exception occurs.
-    # match also verifies part of the exception message.
-    with pytest.raises(ValueError, match="Restaurant not found"):
+    original = load_menu_items(
+        menu_items_file
+    )
+
+    created = add_menu_item(
+        restaurant_id=RESTAURANT_ID,
+        item_data=new_menu_item,
+        restaurants_path=restaurants_file,
+        menu_items_path=menu_items_file,
+    )
+
+    saved = load_menu_items(
+        menu_items_file
+    )
+
+    assert len(saved) == len(original) + 1
+    assert saved[:-1] == original
+    assert saved[-1] == created
+
+    assert created["id"] not in {
+        item["id"]
+        for item in original
+    }
+
+
+def test_add_menu_item_nonexistent_restaurant(
+    empty_menu_files,
+    new_menu_item,
+):
+    """
+    Verify that menu creation rejects unknown restaurants.
+
+    A menu item must not be persisted when its associated
+    restaurant does not exist.
+    """
+
+    restaurants_file, menu_items_file = empty_menu_files
+
+    with pytest.raises(
+        ValueError,
+        match="Restaurant not found",
+    ):
         add_menu_item(
-            restaurant_id=99,
-            item_data={
-                "name": "Burger",
-                "description": "Beef burger",
-                "price": 12.99,
-                "available": True,
-            },
+            restaurant_id=MISSING_RESTAURANT_ID,
+            item_data=new_menu_item,
             restaurants_path=restaurants_file,
             menu_items_path=menu_items_file,
         )
 
-    assert load_menu_items(menu_items_file) == []
+    assert load_menu_items(
+        menu_items_file
+    ) == []
 
 
 # ============================================================
-# Menu Item Editing
+# Menu Item Updates
 # ============================================================
 
-def test_edit_menu_item(tmp_path):
+def test_edit_menu_item(data_files):
     """
-    Verify that an existing menu item's price can be updated.
+    Verify that updating an item modifies only supplied properties.
 
-    Editing the price should preserve the item's name and ID.
+    The updated price must appear in both the returned
+    record and persistent storage.
+
+    Unrelated properties and other menu items must remain
+    unchanged.
     """
-    restaurants_file = tmp_path / "restaurants.json"
-    menu_items_file = tmp_path / "menu_items.json"
 
-    restaurants_file.write_text(
-        '[{"id": 1, "name": "Burger Place"}]',
-        encoding="utf-8",
-    )
+    restaurants_file, menu_items_file = data_files
 
-    menu_items_file.write_text(
-        """
-        [{
-            "id": "item-123",
-            "restaurant_id": 1,
-            "name": "Burger",
-            "description": "Beef burger",
-            "price": 12.99,
-            "available": true
-        }]
-        """,
-        encoding="utf-8",
+    original = load_menu_items(
+        menu_items_file
     )
 
     result = edit_menu_item(
-        restaurant_id=1,
-        item_id="item-123",
+        restaurant_id=RESTAURANT_ID,
+        item_id=ITEM_ID,
         updates={"price": 14.99},
         restaurants_path=restaurants_file,
         menu_items_path=menu_items_file,
     )
 
-    assert result["price"] == 14.99
+    expected = {
+        **original[0],
+        "price": 14.99,
+    }
+
+    assert result == expected
     assert result["name"] == "Burger"
-    assert result["id"] == "item-123"
+    assert result["id"] == ITEM_ID
 
-
-def test_edit_menu_item_wrong_restaurant(tmp_path):
-    """
-    Verify that a menu item cannot be edited under another restaurant.
-
-    Item 'item-123' belongs to Restaurant 1.
-    Attempting to edit it under Restaurant 2 should raise
-    a ValueError indicating that the item was not found.
-    """
-    restaurants_file = tmp_path / "restaurants.json"
-    menu_items_file = tmp_path / "menu_items.json"
-
-    restaurants_file.write_text(
-        """
-        [
-            {"id": 1, "name": "Burger Place"},
-            {"id": 2, "name": "Pizza Place"}
-        ]
-        """,
-        encoding="utf-8",
+    saved = load_menu_items(
+        menu_items_file
     )
 
-    menu_items_file.write_text(
-        """
-        [{
-            "id": "item-123",
-            "restaurant_id": 1,
-            "name": "Burger",
-            "description": "Beef burger",
-            "price": 12.99,
-            "available": true
-        }]
-        """,
-        encoding="utf-8",
+    assert saved[0] == expected
+    assert saved[1:] == original[1:]
+
+
+def test_edit_menu_item_multiple_fields(data_files):
+    """
+    Verify that several menu item properties can be
+    updated within one operation.
+    """
+
+    restaurants_file, menu_items_file = data_files
+
+    original = load_menu_items(
+        menu_items_file
     )
 
-    with pytest.raises(ValueError, match="Menu item not found"):
+    changes = {
+        "name": "Updated Burger",
+        "description": "Updated description",
+        "price": 15.99,
+        "available": False,
+    }
+
+    result = edit_menu_item(
+        restaurant_id=RESTAURANT_ID,
+        item_id=ITEM_ID,
+        updates=changes,
+        restaurants_path=restaurants_file,
+        menu_items_path=menu_items_file,
+    )
+
+    expected = {
+        **original[0],
+        **changes,
+    }
+
+    assert result == expected
+
+    saved = load_menu_items(
+        menu_items_file
+    )
+
+    assert saved[0] == expected
+    assert saved[1:] == original[1:]
+
+
+# ============================================================
+# Rejected Menu Item Updates
+# ============================================================
+
+@pytest.mark.parametrize(
+    ("restaurant_id", "item_id", "message"),
+    [
+        (
+            OTHER_RESTAURANT_ID,
+            ITEM_ID,
+            "Menu item not found",
+        ),
+        (
+            RESTAURANT_ID,
+            MISSING_ITEM_ID,
+            "Menu item not found",
+        ),
+        (
+            MISSING_RESTAURANT_ID,
+            ITEM_ID,
+            "Restaurant not found",
+        ),
+    ],
+    ids=[
+        "incorrect-restaurant",
+        "missing-item",
+        "missing-restaurant",
+    ],
+)
+def test_edit_menu_item_rejects_invalid_associations(
+    data_files,
+    restaurant_id,
+    item_id,
+    message,
+):
+    """
+    Verify that invalid menu item updates are rejected.
+
+    An update cannot proceed when:
+        - The item belongs to another restaurant.
+        - The item does not exist.
+        - The restaurant does not exist.
+
+    Rejected updates must preserve the complete menu
+    item collection.
+    """
+
+    restaurants_file, menu_items_file = data_files
+
+    original = load_menu_items(
+        menu_items_file
+    )
+
+    with pytest.raises(
+        ValueError,
+        match=message,
+    ):
         edit_menu_item(
-            restaurant_id=2,
-            item_id="item-123",
+            restaurant_id=restaurant_id,
+            item_id=item_id,
             updates={"price": 14.99},
             restaurants_path=restaurants_file,
             menu_items_path=menu_items_file,
         )
 
+    assert load_menu_items(
+        menu_items_file
+    ) == original
+
 
 # ============================================================
-# Restaurant Menu Browsing
+# Restaurant Menu Retrieval
 # ============================================================
 
-def test_service_returns_menu_for_existing_restaurant(data_files):
+@pytest.mark.parametrize(
+    ("restaurant_id", "expected_names"),
+    [
+        (RESTAURANT_ID, ["Burger", "Fries"]),
+        (OTHER_RESTAURANT_ID, ["Pizza"]),
+        (EMPTY_RESTAURANT_ID, []),
+    ],
+    ids=[
+        "multiple-items",
+        "single-item",
+        "empty-menu",
+    ],
+)
+def test_service_returns_menu_for_existing_restaurant(
+    data_files,
+    restaurant_id,
+    expected_names,
+):
     """
-    Verify that the service retrieves an existing restaurant's menu.
+    Verify that the service retrieves the correct restaurant menu.
 
-    Restaurant 1 has two menu items in the shared test data.
+    The shared restaurant and menu data supports retrieval
+    of menus containing multiple items, one item, or no items.
+
+    Items associated with unrelated restaurants must
+    not appear in the returned collection.
     """
+
     restaurants_file, menu_items_file = data_files
 
     menu = get_menu_for_restaurant(
-        1,
+        restaurant_id,
         restaurants_file,
         menu_items_file,
     )
 
-    assert len(menu) == 2
+    assert isinstance(menu, list)
 
+    assert [
+        item["name"]
+        for item in menu
+    ] == expected_names
 
-def test_service_never_returns_items_from_other_restaurants(data_files):
-    """
-    Verify that menu browsing returns items for only one restaurant.
-
-    Restaurant 2 has one menu item, Pizza. Items belonging
-    to Restaurant 1 must not appear in the response.
-    """
-    restaurants_file, menu_items_file = data_files
-
-    menu = get_menu_for_restaurant(
-        2,
-        restaurants_file,
-        menu_items_file,
+    assert all(
+        item["restaurant_id"] == restaurant_id
+        for item in menu
     )
 
-    assert [item["name"] for item in menu] == ["Pizza"]
 
-    # all() checks that every item meets the specified condition.
-    assert all(item["restaurant_id"] == 2 for item in menu)
-
-
-def test_service_unknown_restaurant_menu_raises_error(data_files):
+def test_service_unknown_restaurant_menu_raises_error(
+    data_files,
+):
     """
-    Verify that browsing the menu of an unknown restaurant fails.
+    Verify that requesting a nonexistent restaurant's
+    menu raises an appropriate exception.
 
-    The service should distinguish a nonexistent restaurant
-    from an existing restaurant whose menu is simply empty.
+    A nonexistent restaurant must be distinguished from
+    an existing restaurant with an empty menu.
     """
+
     restaurants_file, menu_items_file = data_files
 
-    with pytest.raises(ValueError, match="Restaurant not found"):
+    with pytest.raises(
+        ValueError,
+        match="Restaurant not found",
+    ):
         get_menu_for_restaurant(
-            99,
+            MISSING_RESTAURANT_ID,
             restaurants_file,
             menu_items_file,
         )
@@ -263,72 +443,77 @@ def test_service_unknown_restaurant_menu_raises_error(data_files):
 
 def test_service_returns_requested_item(data_files):
     """
-    Verify that the service retrieves a specific menu item.
-
-    Item 'item-a' belongs to Restaurant 1 and should
-    be returned when both identifiers match.
+    Verify that individual menu item retrieval returns
+    the requested restaurant and item association.
     """
+
     restaurants_file, menu_items_file = data_files
 
     item = get_menu_item_for_restaurant(
-        1,
-        "item-a",
+        RESTAURANT_ID,
+        ITEM_ID,
         restaurants_file,
         menu_items_file,
     )
 
-    assert item["id"] == "item-a"
-    assert item["restaurant_id"] == 1
+    assert item["id"] == ITEM_ID
+    assert item["restaurant_id"] == RESTAURANT_ID
+    assert item["name"] == "Burger"
 
 
-def test_service_unknown_restaurant_item_raises_error(data_files):
+# ============================================================
+# Invalid Menu Item Retrieval
+# ============================================================
+
+@pytest.mark.parametrize(
+    ("restaurant_id", "item_id", "message"),
+    [
+        (
+            MISSING_RESTAURANT_ID,
+            ITEM_ID,
+            "Restaurant not found",
+        ),
+        (
+            RESTAURANT_ID,
+            MISSING_ITEM_ID,
+            "Menu item not found",
+        ),
+        (
+            OTHER_RESTAURANT_ID,
+            ITEM_ID,
+            "Menu item not found",
+        ),
+    ],
+    ids=[
+        "missing-restaurant",
+        "missing-item",
+        "incorrect-restaurant",
+    ],
+)
+def test_service_rejects_invalid_item_retrieval(
+    data_files,
+    restaurant_id,
+    item_id,
+    message,
+):
     """
-    Verify that requesting an item from an unknown restaurant fails.
+    Verify that individual menu item retrieval rejects
+    missing records and incorrect restaurant associations.
 
-    The service should reject the restaurant lookup before
-    returning any associated menu-item information.
+    The returned exception must distinguish a missing
+    restaurant from a missing or incorrectly associated
+    menu item.
     """
+
     restaurants_file, menu_items_file = data_files
 
-    with pytest.raises(ValueError, match="Restaurant not found"):
+    with pytest.raises(
+        ValueError,
+        match=message,
+    ):
         get_menu_item_for_restaurant(
-            99,
-            "item-a",
-            restaurants_file,
-            menu_items_file,
-        )
-
-
-def test_service_unknown_item_raises_error(data_files):
-    """
-    Verify that requesting a nonexistent menu item raises an error.
-
-    Restaurant 1 exists, but the requested item ID does not.
-    """
-    restaurants_file, menu_items_file = data_files
-
-    with pytest.raises(ValueError, match="Menu item not found"):
-        get_menu_item_for_restaurant(
-            1,
-            "does-not-exist",
-            restaurants_file,
-            menu_items_file,
-        )
-
-
-def test_service_item_of_another_restaurant_raises_error(data_files):
-    """
-    Verify that an item cannot be retrieved under the wrong restaurant.
-
-    Item 'item-a' belongs to Restaurant 1, so requesting
-    it under Restaurant 2 should raise a ValueError.
-    """
-    restaurants_file, menu_items_file = data_files
-
-    with pytest.raises(ValueError, match="Menu item not found"):
-        get_menu_item_for_restaurant(
-            2,
-            "item-a",
+            restaurant_id,
+            item_id,
             restaurants_file,
             menu_items_file,
         )

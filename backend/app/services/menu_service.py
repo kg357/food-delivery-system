@@ -1,19 +1,27 @@
 
 """
-Business logic for restaurant menu operations.
+Business logic for restaurant menu management.
 
-The menu service layer coordinates the restaurant and menu
-repositories to enforce rules governing menu items.
+The menu service coordinates the restaurant and menu
+repositories to enforce rules governing menu operations.
 
 Its responsibilities include:
     - Verifying that restaurants exist before menu operations.
-    - Creating new menu items for existing restaurants.
-    - Editing items associated with the requested restaurant.
-    - Retrieving all menu items belonging to a restaurant.
+    - Creating menu items for existing restaurants.
+    - Updating menu items associated with a restaurant.
+    - Retrieving complete restaurant menus.
     - Retrieving individual menu items.
 
-The repository layer handles JSON storage, while the API
-route layer translates service errors into HTTP responses.
+Restaurant and menu item associations are verified before
+individual items are retrieved or modified.
+
+The repository layer handles persistent storage, while
+the API layer handles HTTP requests, request validation,
+authorization, and the translation of service errors into
+HTTP responses.
+
+Alternative storage paths allow tests to operate independently
+of the application's development data.
 """
 
 
@@ -43,27 +51,33 @@ def add_menu_item(
     menu_items_path: Path | None = None,
 ) -> dict:
     """
-    Create a menu item for an existing restaurant.
+    Create and persist a menu item for an existing restaurant.
 
     Args:
-        restaurant_id: ID of the restaurant receiving the item.
+        restaurant_id: Identifier of the restaurant receiving
+            the new menu item.
         item_data: Validated menu item information.
-        restaurants_path: Optional restaurant JSON file path.
-        menu_items_path: Optional menu items JSON file path.
+        restaurants_path: Optional alternative restaurant
+            storage path.
+        menu_items_path: Optional alternative menu item
+            storage path.
 
     Returns:
-        The created menu item dictionary, including its
-        generated ID and associated restaurant ID.
+        A dictionary representing the newly created menu item,
+        including its generated ID and associated restaurant ID.
 
     Raises:
-        ValueError: If the restaurant does not exist.
+        ValueError: If the requested restaurant does not exist.
 
-    Optional paths allow tests to operate on temporary JSON
-    files instead of the application's development data.
+    The restaurant must exist before an associated menu item
+    can be created.
+
+    Menu item identifier generation and persistence are
+    delegated to the menu repository.
     """
 
-    # Use the configured data files when alternate paths
-    # have not been provided by the caller.
+    # Use configured storage paths when alternatives
+    # have not been supplied by the caller.
     if restaurants_path is None:
         restaurants_path = RESTAURANTS_FILE
 
@@ -72,7 +86,8 @@ def add_menu_item(
 
     restaurants = load_restaurants(restaurants_path)
 
-    # any() returns True if at least one restaurant matches.
+    # Prevent the creation of menu items associated with
+    # nonexistent restaurant records.
     restaurant_exists = any(
         restaurant["id"] == restaurant_id
         for restaurant in restaurants
@@ -81,7 +96,6 @@ def add_menu_item(
     if not restaurant_exists:
         raise ValueError("Restaurant not found")
 
-    # The repository generates the item ID and saves the record.
     return create_menu_item(
         restaurant_id=restaurant_id,
         item_data=item_data,
@@ -90,7 +104,7 @@ def add_menu_item(
 
 
 # ============================================================
-# Menu Item Editing
+# Menu Item Updates
 # ============================================================
 
 def edit_menu_item(
@@ -101,35 +115,41 @@ def edit_menu_item(
     menu_items_path: Path = MENU_ITEMS_FILE,
 ) -> dict:
     """
-    Update an existing menu item.
+    Update an existing menu item associated with a restaurant.
 
     Args:
-        restaurant_id: ID of the restaurant associated with the item.
-        item_id: Unique identifier of the menu item.
-        updates: Dictionary containing fields to update.
-        restaurants_path: Location of the restaurant JSON file.
-        menu_items_path: Location of the menu items JSON file.
+        restaurant_id: Identifier of the associated restaurant.
+        item_id: Unique identifier of the menu item to update.
+        updates: Dictionary containing the requested changes.
+        restaurants_path: Location of restaurant JSON storage.
+        menu_items_path: Location of menu item JSON storage.
 
     Returns:
-        The updated menu item dictionary.
+        A dictionary representing the updated menu item.
 
     Raises:
         ValueError:
-            "Restaurant not found" if the restaurant does not exist.
-            "Menu item not found" if the item does not exist
-            or belongs to a different restaurant.
+            "Restaurant not found" if the restaurant does
+                not exist.
+            "Menu item not found" if the requested item does
+                not exist or belongs to another restaurant.
 
-    The restaurant and item IDs must both match an existing
-    record before the menu item can be modified.
+    Both the restaurant identifier and menu item identifier
+    must correspond to the associated records.
+
+    The caller is responsible for supplying validated updates
+    and enforcing the necessary authorization requirements.
     """
 
     restaurants = load_restaurants(restaurants_path)
 
-    # Verify that the requested restaurant exists.
+    # Verify that the associated restaurant exists before
+    # attempting to modify one of its menu items.
     if not any(r["id"] == restaurant_id for r in restaurants):
         raise ValueError("Restaurant not found")
 
-    # The repository finds the item and applies the requested changes.
+    # The repository matches both identifiers and applies
+    # the requested changes to the matching record.
     updated_item = update_menu_item(
         restaurant_id=restaurant_id,
         item_id=item_id,
@@ -156,21 +176,29 @@ def get_menu_for_restaurant(
     Retrieve all menu items associated with a restaurant.
 
     Args:
-        restaurant_id: ID of the requested restaurant.
-        restaurants_path: Location of the restaurant JSON file.
-        menu_items_path: Location of the menu items JSON file.
+        restaurant_id: Identifier of the requested restaurant.
+        restaurants_path: Location of restaurant JSON storage.
+        menu_items_path: Location of menu item JSON storage.
 
     Returns:
-        A list of menu item dictionaries.
-        An empty list if the restaurant exists but has no items.
+        A list of menu item dictionaries associated with
+        the requested restaurant.
+
+        An empty list if the restaurant exists but does
+        not contain any menu items.
 
     Raises:
-        ValueError: If the restaurant does not exist.
+        ValueError: If the requested restaurant does not exist.
+
+    Restaurant existence is verified independently of menu
+    contents so a nonexistent restaurant can be distinguished
+    from an existing restaurant with an empty menu.
     """
 
-    # An unknown restaurant is different from an existing
-    # restaurant with an empty menu.
-    if load_restaurant_by_id(restaurant_id, restaurants_path) is None:
+    if load_restaurant_by_id(
+        restaurant_id,
+        restaurants_path,
+    ) is None:
         raise ValueError("Restaurant not found")
 
     return load_menu_items_by_restaurant(
@@ -193,26 +221,36 @@ def get_menu_item_for_restaurant(
     Retrieve an individual menu item associated with a restaurant.
 
     Args:
-        restaurant_id: ID of the requested restaurant.
-        item_id: Unique ID of the requested menu item.
-        restaurants_path: Location of the restaurant JSON file.
-        menu_items_path: Location of the menu items JSON file.
+        restaurant_id: Identifier of the associated restaurant.
+        item_id: Unique identifier of the requested menu item.
+        restaurants_path: Location of restaurant JSON storage.
+        menu_items_path: Location of menu item JSON storage.
 
     Returns:
         The matching menu item dictionary.
 
     Raises:
         ValueError:
-            "Restaurant not found" if the restaurant does not exist.
-            "Menu item not found" if the item is missing or
-            belongs to a different restaurant.
+            "Restaurant not found" if the restaurant does
+                not exist.
+            "Menu item not found" if the requested item does
+                not exist or belongs to another restaurant.
+
+    This operation verifies the association between the
+    restaurant and menu item but does not independently
+    determine whether the item is available for purchase.
     """
 
-    # Check the restaurant before looking up its menu item.
-    if load_restaurant_by_id(restaurant_id, restaurants_path) is None:
+    # Verify restaurant existence before retrieving
+    # the associated menu item.
+    if load_restaurant_by_id(
+        restaurant_id,
+        restaurants_path,
+    ) is None:
         raise ValueError("Restaurant not found")
 
-    # The repository checks both the item ID and restaurant ID.
+    # The repository matches both identifiers to prevent
+    # retrieving an item through an unrelated restaurant.
     item = load_menu_item_by_id(
         restaurant_id,
         item_id,

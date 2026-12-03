@@ -1,54 +1,76 @@
 
 """
-Tests for basic FastAPI application health and routing.
+Basic application health and routing tests.
 
 These tests verify:
-    - The health-check endpoint responds successfully.
-    - Requests to nonexistent endpoints return HTTP 404.
+    - Successful responses from the health-check endpoint.
+    - Correct handling of requests to undefined endpoints.
 
-Unlike the restaurant and menu tests, these tests do not
-require temporary JSON files or mocked dependencies.
+These tests provide basic verification that the FastAPI
+application can process HTTP requests and resolve routes.
+
+The health endpoint indicates application responsiveness.
+It does not independently verify persistent storage,
+authentication services, or other application dependencies.
+
+No temporary storage or mocked business logic is required.
 """
 
 
-from fastapi.testclient import TestClient
-
-from app.main import app
+import pytest
 
 
-# TestClient simulates HTTP requests to FastAPI without
-# requiring a separately running backend server.
-client = TestClient(app)
+# ============================================================
+# Test Fixtures
+# ============================================================
+
+
+@pytest.fixture
+def client(api_client):
+    """
+    Provide a test client for basic application tests.
+    """
+
+    return api_client
+
 
 
 # ============================================================
 # Application Health Check
 # ============================================================
 
-def test_health():
+def test_health(client):
     """
-    Verify that the application's health endpoint is working.
+    Verify that the application health endpoint is responsive.
 
-    HTTP 200 indicates that the request was successful.
-    The response should contain the expected status message.
+    The endpoint should return HTTP 200 and the expected
+    application status message.
+
+    This confirms basic application availability rather
+    than the health of every application dependency.
     """
+
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "OK"}
+    assert response.json() == {
+        "status": "OK"
+    }
 
 
 # ============================================================
 # Unknown Endpoint Handling
 # ============================================================
 
-def test_invalid_endpoint():
+def test_invalid_endpoint(client):
     """
-    Verify that FastAPI returns HTTP 404 for an unknown endpoint.
+    Verify that undefined endpoints return HTTP 404.
 
-    This confirms that requests to undefined routes are
-    handled with the appropriate Not Found response.
+    Requests that do not correspond to a registered
+    application route must produce a missing-resource
+    response.
     """
+
     response = client.get("/does-not-exist")
 
     assert response.status_code == 404

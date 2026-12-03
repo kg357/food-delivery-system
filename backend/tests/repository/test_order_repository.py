@@ -1,3 +1,26 @@
+
+"""
+Tests for the order repository layer.
+
+The order repository is responsible for creating, saving,
+and retrieving order records from JSON storage.
+
+These tests verify:
+    - Creating and persisting new orders.
+    - Retrieving individual orders by their identifiers.
+    - Handling unknown order identifiers.
+    - Retrieving orders associated with a specific customer.
+    - Handling empty customer order histories.
+
+All tests use temporary JSON files to avoid modifying
+the application's development order data.
+
+These tests verify data persistence and retrieval rather
+than order schema validation, checkout calculations,
+or user authorization.
+"""
+
+
 import json
 
 from app.repositories.order_repository import (
@@ -7,13 +30,25 @@ from app.repositories.order_repository import (
 )
 
 
+# ============================================================
+# Order Creation and Persistence
+# ============================================================
+
 def test_create_order_persists_order(tmp_path):
     """
-    Verify that a new order is persisted to storage.
+    Verify that a newly created order is persisted to storage.
+
+    The repository should append the supplied order to
+    the stored order collection without modifying its
+    properties.
+
+    The resulting JSON file is read directly to verify
+    that the complete order has been persisted.
     """
 
     test_file = tmp_path / "orders.json"
 
+    # Initialize storage with an empty order collection.
     test_file.write_text("[]")
 
     order = {
@@ -30,20 +65,28 @@ def test_create_order_persists_order(tmp_path):
         path=test_file,
     )
 
-    with test_file.open(
-        encoding="utf-8"
-    ) as file:
-
+    # Read the JSON file directly to verify persistence
+    # independently of the repository's loading functions.
+    with test_file.open(encoding="utf-8") as file:
         saved_orders = json.load(file)
 
+    # Exactly one order should have been created, and its
+    # stored properties should match the supplied record.
     assert len(saved_orders) == 1
-
     assert saved_orders[0] == order
 
 
+# ============================================================
+# Individual Order Retrieval
+# ============================================================
+
 def test_load_order_by_id(tmp_path):
     """
-    Verify that an order can be retrieved by ID.
+    Verify that an existing order can be retrieved by its ID.
+
+    A sample order is written directly to temporary storage.
+    The repository should retrieve the complete order record
+    associated with the supplied identifier.
     """
 
     test_file = tmp_path / "orders.json"
@@ -57,6 +100,8 @@ def test_load_order_by_id(tmp_path):
         "total": 10.0,
     }
 
+    # Establish an existing order independently of the
+    # repository's order creation function.
     test_file.write_text(
         json.dumps([order])
     )
@@ -71,7 +116,13 @@ def test_load_order_by_id(tmp_path):
 
 def test_load_order_by_id_returns_none_for_missing_order(tmp_path):
     """
-    Verify that None is returned for a missing order.
+    Verify that an unknown order identifier returns None.
+
+    The repository should indicate that no matching order
+    exists rather than raising a missing-resource exception.
+
+    Interpretation of missing order records is delegated
+    to the service layer.
     """
 
     test_file = tmp_path / "orders.json"
@@ -86,10 +137,22 @@ def test_load_order_by_id_returns_none_for_missing_order(tmp_path):
     assert result is None
 
 
+# ============================================================
+# Customer Order Retrieval
+# ============================================================
+
 def test_load_orders_by_customer(tmp_path):
     """
-    Verify that only the selected customer's
-    orders are returned.
+    Verify that order retrieval is restricted to one customer.
+
+    Temporary storage contains orders associated with two
+    different customers.
+
+    Only the order belonging to the requested customer
+    should be included in the returned collection.
+
+    This test verifies customer-based filtering rather than
+    authentication or authorization.
     """
 
     test_file = tmp_path / "orders.json"
@@ -113,6 +176,8 @@ def test_load_orders_by_customer(tmp_path):
         },
     ]
 
+    # Initialize storage with orders belonging to
+    # different customers.
     test_file.write_text(
         json.dumps(orders)
     )
@@ -122,14 +187,19 @@ def test_load_orders_by_customer(tmp_path):
         test_file,
     )
 
+    # Confirm that orders belonging to other customers
+    # are excluded from the returned collection.
     assert len(result) == 1
-
     assert result[0]["id"] == "order-1"
 
 
 def test_load_orders_by_customer_returns_empty_list(tmp_path):
     """
-    Verify an empty order history returns an empty list.
+    Verify that an empty order collection returns an empty history.
+
+    When persistent storage contains no orders, requesting
+    a customer's order history should return an empty list
+    rather than None or an exception.
     """
 
     test_file = tmp_path / "orders.json"

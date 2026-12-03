@@ -1,43 +1,48 @@
+
 """
 Shared authentication and authorization dependencies.
 
-A FastAPI "dependency" is a function that FastAPI runs before a route
-handler. Whatever it returns is passed into the handler as a parameter.
-A route that needs to know who is calling adds one parameter:
+This module provides reusable FastAPI dependencies for
+identifying authenticated users and restricting access
+to protected API endpoints.
 
-    @router.get("/example")
-    def example(user: dict = Depends(get_current_user)):
-        ...
+Its responsibilities include:
+    - Extracting bearer tokens from request headers.
+    - Identifying authenticated users.
+    - Rejecting invalid or expired authentication tokens.
+    - Restricting endpoint access according to account roles.
 
-Contract (agreed with the team, unchanged since the stub):
-    get_current_user()   -> {"id": str, "role": str, "active": bool}
-    require_role(*roles) -> a dependency that returns the same user dict,
-                            or raises HTTP 403 if the role is not allowed.
+FastAPI executes dependencies before invoking route handlers.
+The values returned by dependencies are supplied to the
+associated route handlers as arguments.
 
-get_current_user reads the "Authorization: Bearer <token>" header:
-    no header, or a bad or expired token  -> 401
-    account deactivated                   -> 403
+Authenticated user dictionaries contain:
+    id: Unique identifier of the authenticated user.
+    role: Current account role.
+    active: Current account activation status.
 
-Using a different user in a test (no token or customers file needed):
-
-    app.dependency_overrides[get_current_user] = lambda: {
-        "id": "owner-1",
-        "role": "restaurant_owner",
-        "active": True,
-    }
-    ...make requests...
-    app.dependency_overrides.clear()
+Dependencies may be overridden during testing to simulate
+authenticated users without generating access tokens or
+accessing persistent customer records.
 """
 
 
 from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import (
+    HTTPAuthorizationCredentials,
+    HTTPBearer,
+)
 
 from app.core.roles import ADMIN, CUSTOMER, RESTAURANT_OWNER
 from app.services.auth_service import get_user_from_token
 
-# Re-exported so existing code can keep importing the role names from
-# this module. They live in app.core.roles.
+
+# ============================================================
+# Public Module Exports
+# ============================================================
+
+# Role constants are defined in app.core.roles and re-exported
+# here to maintain compatibility with existing imports.
 __all__ = [
     "ADMIN",
     "CUSTOMER",
@@ -48,14 +53,23 @@ __all__ = [
 
 
 # ============================================================
-# Dependencies
+# Bearer Authentication Configuration
 # ============================================================
 
-# Reads the Authorization header. auto_error=False lets us return
-# 401 ourselves. FastAPI's docs page also uses this to show an
-# "Authorize" button.
+# Extract bearer credentials from the Authorization header.
+#
+# Disabling automatic error responses allows the dependency
+# to provide consistent HTTP 401 responses for missing or
+# unsupported authentication credentials.
+#
+# HTTPBearer also registers the authentication scheme in
+# FastAPI's generated OpenAPI documentation.
 _bearer_scheme = HTTPBearer(auto_error=False)
 
+
+# ============================================================
+# Authenticated User Identification
+# ============================================================
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(
@@ -63,15 +77,32 @@ def get_current_user(
     ),
 ) -> dict:
     """
-    Return the user making the current request.
+    Identify the authenticated user making the current request.
 
-    The user comes from the bearer token only, never from the request
-    body or URL.
+    Args:
+        credentials: Bearer authentication credentials extracted
+            from the request's Authorization header.
+
+    Returns:
+        A dictionary containing the authenticated user's ID,
+        current account role, and activation status.
 
     Raises:
-        HTTPException: 401 if the token is missing, invalid or
-            expired; 403 if the account is deactivated.
+        HTTPException:
+            401 if authentication credentials are missing,
+                invalid, or expired, or if the account no
+                longer exists.
+            403 if the associated account is deactivated.
+
+    User identity is established through the supplied access
+    token rather than identifiers provided in the request
+    body, URL, or query parameters.
+
+    Token validation and account retrieval are delegated
+    to the authentication service.
     """
+
+    # Reject requests that do not contain bearer credentials.
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -79,32 +110,96 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # Validate the token and retrieve current account information.
     return get_user_from_token(credentials.credentials)
 
 
+# ============================================================
+# Role-Based Authorization
+# ============================================================
+
 def require_role(*allowed_roles: str):
     """
-    Build a dependency that only lets users with an allowed role through.
+    Construct a dependency that restricts access by account role.
+
+    Args:
+        *allowed_roles: One or more account roles permitted
+            to access the protected endpoint.
+
+    Returns:
+        A dependency function that returns the authenticated
+        user when their account role is permitted.
+
+    The returned dependency raises HTTP 403 when the user's
+    role is not included in the permitted role collection.
 
     Usage:
         @router.post("/restaurants")
-        def create(user: dict = Depends(require_role(RESTAURANT_OWNER))):
+        def create(
+            user: dict = Depends(
+                require_role(RESTAURANT_OWNER)
+            ),
+        ):
             ...
 
-    Args:
-        *allowed_roles: One or more role names that may use the route.
-
-    Returns:
-        A dependency function that returns the current user when their
-        role is allowed, and otherwise raises HTTP 403 (Forbidden).
+    Authentication occurs through get_current_user before
+    the user's role is evaluated.
     """
 
-    def check_role(user: dict = Depends(get_current_user)) -> dict:
+    def check_role(
+        user: dict = Depends(get_current_user),
+    ) -> dict:
+        """
+        Verify that an authenticated user has a permitted role.
+
+        Args:
+            user: Authenticated user's account information.
+
+        Returns:
+            The authenticated user dictionary if their role
+            is permitted.
+
+        Raises:
+            HTTPException:
+                403 if the user's role is not permitted
+                    to access the protected endpoint.
+
+        The permitted roles are captured from the enclosing
+        require_role function.
+        """
+
         if user["role"] not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action",
+                detail=(
+                    "You do not have permission "
+                    "to perform this action"
+                ),
             )
+
         return user
 
     return check_role
+
+
+# ============================================================
+# Dependency Overrides in Tests
+# ============================================================
+
+# FastAPI dependencies may be temporarily overridden to
+# simulate authenticated users during isolated route tests.
+#
+# Example:
+#
+# app.dependency_overrides[get_current_user] = lambda: {
+#     "id": "owner-1",
+#     "role": "restaurant_owner",
+#     "active": True,
+# }
+#
+# Perform requests using the configured test client.
+#
+# app.dependency_overrides.clear()
+#
+# Overrides should be removed after each test to prevent
+# authentication state from affecting subsequent tests.

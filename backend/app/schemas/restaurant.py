@@ -2,21 +2,17 @@
 """
 Pydantic schemas for restaurant data.
 
-Schemas define the structure and validation rules for
-restaurant information handled by the API.
+This module defines:
+    - Restaurant: Represents a complete restaurant record.
+    - RestaurantCreate: Validates restaurant creation requests.
+    - RestaurantUpdate: Validates partial restaurant updates.
 
-Three models are provided:
-    Restaurant:
-        Represents a complete restaurant record.
+Separate creation and update models prevent clients from
+assigning protected properties such as restaurant identifiers,
+owner identifiers, and ratings.
 
-    RestaurantCreate:
-        Validates data submitted when creating a restaurant.
-
-    RestaurantUpdate:
-        Validates partial updates to existing restaurants.
-
-Separate creation and update schemas prevent clients from
-modifying server-managed fields such as IDs and ratings.
+The complete restaurant model includes both client-supplied
+information and properties managed by the backend.
 """
 
 
@@ -29,16 +25,23 @@ from pydantic import (
 
 
 # ============================================================
-# Complete Restaurant Model
+# Restaurant Response
 # ============================================================
 
 class Restaurant(BaseModel):
     """
     Represent a complete restaurant record.
 
-    This model includes information supplied by users as well
-    as fields managed by the backend, such as the restaurant ID,
-    owner ID, and rating.
+    Fields:
+        id: Unique identifier of the restaurant.
+        owner_id: Identifier of the associated restaurant owner.
+        name: Display name of the restaurant.
+        cuisine: Type of cuisine served by the restaurant.
+        rating: Current restaurant rating.
+        address: Physical address of the restaurant.
+
+    This model includes both restaurant information supplied
+    by clients and properties managed by the backend.
     """
 
     id: int
@@ -50,7 +53,7 @@ class Restaurant(BaseModel):
 
 
 # ============================================================
-# Restaurant Creation Model
+# Restaurant Creation
 # ============================================================
 
 class RestaurantCreate(BaseModel):
@@ -62,39 +65,45 @@ class RestaurantCreate(BaseModel):
         cuisine: Cuisine type, between 1 and 100 characters.
         address: Restaurant address, between 1 and 200 characters.
 
-    Restaurant IDs, owner IDs, and ratings are managed by the
-    backend rather than supplied by the client.
+    Restaurant identifiers, owner identifiers, and ratings
+    are managed separately by the backend.
+
+    Additional fields are rejected to prevent clients from
+    assigning protected restaurant properties.
     """
 
-    # Remove surrounding whitespace from strings.
-    # Reject unexpected fields instead of silently ignoring them.
+    # Remove surrounding whitespace and reject fields
+    # not explicitly defined by this model.
     model_config = ConfigDict(
         str_strip_whitespace=True,
         extra="forbid",
     )
 
-    # Field() enforces minimum and maximum string lengths.
     name: str = Field(min_length=1, max_length=100)
     cuisine: str = Field(min_length=1, max_length=100)
     address: str = Field(min_length=1, max_length=200)
 
 
 # ============================================================
-# Restaurant Update Model
+# Restaurant Updates
 # ============================================================
 
 class RestaurantUpdate(BaseModel):
     """
     Validate partial updates to an existing restaurant.
 
-    All fields may be omitted because PATCH requests only
-    need to contain the information being changed.
+    Only the restaurant's name, cuisine, and address may
+    be modified through this model.
 
-    Explicit null values are rejected, preventing clients
-    from replacing required restaurant information with None.
+    Omitted fields remain unchanged, allowing PATCH requests
+    to contain only the information being updated.
 
-    Protected fields such as id, owner_id, and rating cannot
-    be changed through this schema.
+    Explicit null values are rejected to prevent required
+    restaurant information from being removed.
+
+    Protected properties, including restaurant identifiers,
+    owner identifiers, and ratings, cannot be modified
+    through this request model.
     """
 
     model_config = ConfigDict(
@@ -102,8 +111,9 @@ class RestaurantUpdate(BaseModel):
         extra="forbid",
     )
 
-    # None defaults allow fields to be omitted from PATCH requests.
-    # Non-null values must still satisfy the specified lengths.
+    # None defaults allow fields to be omitted from update
+    # requests. Supplied non-null values must still satisfy
+    # the associated length restrictions.
     name: str | None = Field(
         default=None,
         min_length=1,
@@ -126,16 +136,28 @@ class RestaurantUpdate(BaseModel):
     @classmethod
     def reject_null_values(cls, data):
         """
-        Reject fields explicitly set to null in an update request.
+        Reject explicitly supplied null restaurant values.
 
-        A missing field means "leave this value unchanged."
-        A field supplied as null is rejected.
+        Args:
+            data: Raw request data before model validation.
 
-        mode="before" runs this validator on the raw input
-        before Pydantic processes individual field values.
+        Returns:
+            The original request data if no prohibited null
+            values are present.
+
+        Raises:
+            ValueError: If a supplied name, cuisine, or
+                address is null.
+
+        Validation occurs before model construction so that
+        omitted fields can be distinguished from fields
+        explicitly assigned a null value.
         """
+
         if isinstance(data, dict):
             for field in ("name", "cuisine", "address"):
+
+                # Allow omitted fields but reject explicit nulls.
                 if field in data and data[field] is None:
                     raise ValueError(
                         f"{field} cannot be null"

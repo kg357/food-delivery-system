@@ -1,29 +1,29 @@
 [
   {
+    "id": "customer1",
+    "name": "Demo Customer",
+    "email": "customer@example.com",
+    "address": null,
+    "role": "customer",
+    "active": true,
+    "password_hash": "$2b$12$Ja9dgltItYEbqZa8DL4WeuQM0hEWGwHq6Huyt12NcoGuU/vo80.gm"
+  },
+  {
     "id": "owner1",
     "name": "Demo Restaurant Owner",
     "email": "owner@example.com",
     "address": null,
     "role": "restaurant_owner",
     "active": true,
-    "password_hash": "$2b$12$xSWy0uLfyVBvEGaUweM9n.OUPR26WZi0ypkp5xAzrr7hdHBFQxxYu"
+    "password_hash": "$2b$12$6.GUlfb1tuwrbRpI010R2uiTfpX/Nz2LyYPIs6ygY9t8HX46yFRp2"
   },
   {
-    "id": "admin-1",
+    "id": "admin1",
     "name": "Demo Admin",
     "email": "admin@example.com",
     "address": null,
     "role": "admin",
     "active": true,
-    "password_hash": "$2b$12$7lijATQMcruE63Z04LfukeVxskX/ghhDzdMhLsiI7KupchvTnduB2"
-  },
-  {
-    "id": "800ba290-e6d2-4241-8daf-30afeca97b22",
-    "name": "Test1",
-    "email": "test1@gmail.com",
-    "address": "123 Main Street",
-    "role": "customer",
-    "active": true,
-    "password_hash": "$2b$12$om8IKUN1lFqjntQxrBThbOiMaVqY0KKEv99tSWEZTfd/hWs4XA3u."
+    "password_hash": "$2b$12$K1rRwTlpEzF38wEC6kJVAeIn9aSchck1xTnddCMirLDHJgfTxaJuO"
   }
 ]

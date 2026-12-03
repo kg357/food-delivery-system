@@ -1,84 +1,336 @@
-from fastapi.testclient import TestClient
 
-from app.api.dependencies import (
-    get_current_user,
+"""
+Tests for the customer order API routes.
+
+These tests verify:
+    - Retrieving individual orders.
+    - Handling nonexistent order identifiers.
+    - Retrieving customer order histories.
+    - Returning only orders associated with the requested customer.
+    - Handling customers without recorded orders.
+    - Preventing access to another customer's orders.
+    - Restricting order retrieval to the customer role.
+    - Rejecting unauthenticated requests.
+
+The actual order service and repository functions are used
+with temporary JSON storage.
+
+Authentication dependencies are overridden where appropriate
+to test order-specific authorization independently of
+access token validation.
+
+Authentication overrides are restored automatically after
+each test to prevent test state from affecting subsequent
+requests.
+"""
+
+
+import pytest
+
+
+# ============================================================
+# Order Test Client
+# ============================================================
+
+
+
+@pytest.fixture
+def order_routes_client(
+    api_client,
+    populated_order_storage,
+):
+    """
+    Provide a FastAPI test client using isolated order storage.
+
+    Shared fixtures populate temporary order storage and
+    redirect the repository references used by the service.
+
+    Authentication is configured separately so the client
+    can support authenticated and unauthenticated requests.
+    """
+
+    return api_client
+
+
+
+
+# ============================================================
+# Authentication Test Utilities
+# ============================================================
+
+
+@pytest.fixture
+def order_client_factory(
+    order_routes_client,
+    override_user,
+):
+    """
+    Provide a factory for authenticated order test clients.
+
+    Authentication is configured using the shared
+    authentication override utility.
+    """
+
+    def create_client(
+        user_id="customer-1",
+        role="customer",
+        active=True,
+    ):
+        """
+        Simulate an authenticated account and return
+        the configured order test client.
+        """
+
+        override_user(
+            user_id=user_id,
+            role=role,
+            active=active,
+        )
+
+        return order_routes_client
+
+    return create_client
+
+
+
+@pytest.fixture
+def customer_client(order_client_factory):
+    """
+    Provide a client authenticated as Customer 1.
+
+    This fixture is used for ordinary order retrieval
+    and customer ownership authorization tests.
+    """
+
+    return order_client_factory()
+
+
+# ============================================================
+# Individual Order Retrieval
+# ============================================================
+
+def test_get_order_returns_existing_order(
+    customer_client,
+    order_data,
+):
+    """
+    Verify that customers can retrieve their own orders.
+
+    The requested order belongs to the authenticated customer.
+
+    The endpoint should return HTTP 200 and the complete
+    stored order record.
+    """
+
+    response = customer_client.get("/orders/order-1")
+
+    assert response.status_code == 200
+    assert response.json() == order_data[0]
+
+
+def test_get_order_returns_404_for_missing_order(
+    customer_client,
+):
+    """
+    Verify that requesting a nonexistent order returns HTTP 404.
+
+    The order service should identify the missing record,
+    and the route should translate the resulting exception
+    into a descriptive HTTP response.
+    """
+
+    response = customer_client.get(
+        "/orders/nonexistent-order"
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "Order not found"
+    }
+
+
+# ============================================================
+# Individual Order Authorization
+# ============================================================
+
+def test_customer_cannot_access_another_customers_order(
+    customer_client,
+):
+    """
+    Verify that customers cannot retrieve another customer's order.
+
+    Order 2 belongs to Customer 2, while the authenticated
+    user is Customer 1.
+
+    The endpoint must reject the request with HTTP 403.
+    """
+
+    response = customer_client.get("/orders/order-2")
+
+    assert response.status_code == 403
+
+
+def test_non_customer_cannot_access_order(
+    order_client_factory,
+):
+    """
+    Verify that individual order retrieval requires the
+    customer role.
+
+    An authenticated restaurant owner must not gain access
+    to customer orders through this endpoint.
+    """
+
+    client = order_client_factory(
+        user_id="owner-1",
+        role="restaurant_owner",
+    )
+
+    response = client.get("/orders/order-1")
+
+    assert response.status_code == 403
+
+
+# ============================================================
+# Customer Order History Retrieval
+# ============================================================
+
+def test_get_customer_orders_returns_own_history(
+    customer_client,
+):
+    """
+    Verify that customers can retrieve their own order history.
+
+    The endpoint should return HTTP 200 and a JSON array
+    containing only orders associated with the authenticated
+    customer.
+
+    Customer 1 has two orders in the sample data.
+    Orders associated with Customer 2 must be excluded.
+    """
+
+    response = customer_client.get(
+        "/customers/customer-1/orders"
+    )
+
+    assert response.status_code == 200
+
+    orders = response.json()
+
+    assert isinstance(orders, list)
+    assert len(orders) == 2
+
+    # Verify that both expected orders are returned and
+    # that no unrelated order is included.
+    assert {
+        order["id"]
+        for order in orders
+    } == {"order-1", "order-3"}
+
+    assert all(
+        order["customer_id"] == "customer-1"
+        for order in orders
+    )
+
+
+def test_get_customer_orders_returns_empty_history(
+    order_client_factory,
+):
+    """
+    Verify that customers without orders receive an empty list.
+
+    Customer 3 has no associated orders in temporary storage,
+    although other customers have existing orders.
+
+    An empty order history is a valid result and should
+    produce HTTP 200 rather than HTTP 404.
+    """
+
+    client = order_client_factory(
+        user_id="customer-3",
+    )
+
+    response = client.get(
+        "/customers/customer-3/orders"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+# ============================================================
+# Customer Order History Authorization
+# ============================================================
+
+def test_customer_cannot_access_other_history(
+    customer_client,
+):
+    """
+    Verify that customers cannot retrieve another customer's
+    order history.
+
+    The requested customer identifier differs from the
+    authenticated user's identifier.
+
+    The route must reject the request before returning
+    another customer's order records.
+    """
+
+    response = customer_client.get(
+        "/customers/customer-2/orders"
+    )
+
+    assert response.status_code == 403
+
+
+def test_non_customer_cannot_access_order_history(
+    order_client_factory,
+):
+    """
+    Verify that customer order histories require the
+    customer role.
+
+    A restaurant owner must not gain access to a customer's
+    order history through this endpoint.
+    """
+
+    client = order_client_factory(
+        user_id="owner-1",
+        role="restaurant_owner",
+    )
+
+    response = client.get(
+        "/customers/customer-1/orders"
+    )
+
+    assert response.status_code == 403
+
+
+# ============================================================
+# Unauthenticated Order Requests
+# ============================================================
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/orders/order-1",
+        "/customers/customer-1/orders",
+    ],
 )
-from app.main import app
+def test_order_endpoints_require_authentication(
+    order_routes_client,
+    endpoint,
+):
+    """
+    Verify that order endpoints reject unauthenticated requests.
 
-client = TestClient(app)
+    Both individual order retrieval and customer order
+    history retrieval require authentication.
 
+    No authentication override or bearer token is supplied,
+    so each request should return HTTP 401.
+    """
 
-def test_get_order_returns_404_for_missing_order():
+    response = order_routes_client.get(endpoint)
 
-    app.dependency_overrides[
-        get_current_user
-    ] = lambda: {
-        "id": "customer-1",
-        "role": "customer",
-        "active": True,
-    }
-
-    try:
-
-        response = client.get(
-            "/orders/nonexistent-order"
-        )
-
-        assert response.status_code == 404
-
-        assert response.json() == {
-            "detail": "Order not found"
-        }
-
-    finally:
-
-        app.dependency_overrides.clear()
-
-
-def test_get_customer_orders_returns_success():
-
-    app.dependency_overrides[
-        get_current_user
-    ] = lambda: {
-        "id": "customer-1",
-        "role": "customer",
-        "active": True,
-    }
-
-    try:
-
-        response = client.get(
-            "/customers/customer-1/orders"
-        )
-
-        assert response.status_code == 200
-
-    finally:
-
-        app.dependency_overrides.clear()
-
-
-def test_get_customer_orders_returns_list():
-
-    app.dependency_overrides[
-        get_current_user
-    ] = lambda: {
-        "id": "customer-1",
-        "role": "customer",
-        "active": True,
-    }
-
-    try:
-
-        response = client.get(
-            "/customers/customer-1/orders"
-        )
-
-        assert isinstance(
-            response.json(),
-            list,
-        )
-
-    finally:
-
-        app.dependency_overrides.clear()
+    assert response.status_code == 401

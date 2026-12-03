@@ -2,18 +2,14 @@
 """
 Pydantic schemas for restaurant menu items.
 
-These models define the structure and validation rules
-for menu item information handled by the API.
+This module defines:
+    - MenuItemCreate: Validates menu item creation requests.
+    - MenuItem: Represents a complete menu item record.
+    - MenuItemUpdate: Validates partial menu item updates.
 
-Three models are provided:
-    MenuItemCreate:
-        Validates information supplied when adding a menu item.
-
-    MenuItem:
-        Represents a complete menu item, including its identifiers.
-
-    MenuItemUpdate:
-        Validates partial updates to an existing menu item.
+Separate creation and update models define which menu item
+properties clients may supply, while the complete model
+includes identifiers assigned by the backend.
 """
 
 
@@ -31,11 +27,12 @@ class MenuItemCreate(BaseModel):
     Fields:
         name: Required, nonempty item name.
         description: Required text describing the item.
-        price: Required, nonnegative item price.
-        available: Whether the item is available, defaulting to True.
+        price: Required, non-negative item price.
+        available: Whether the item is available, defaulting
+            to True.
 
-    Item and restaurant identifiers are assigned separately
-    rather than supplied through this creation schema.
+    Menu item and restaurant identifiers are assigned separately
+    rather than declared as fields in this creation model.
     """
 
     name: str = Field(min_length=1)
@@ -45,7 +42,7 @@ class MenuItemCreate(BaseModel):
 
 
 # ============================================================
-# Complete Menu Item Model
+# Menu Item Response
 # ============================================================
 
 class MenuItem(MenuItemCreate):
@@ -53,11 +50,15 @@ class MenuItem(MenuItemCreate):
     Represent a complete menu item record.
 
     Inheriting from MenuItemCreate provides the name,
-    description, price, and availability fields.
+    description, price, and availability fields along with
+    their associated validation rules.
 
-    The complete model also includes:
+    Additional fields:
         id: Unique identifier of the menu item.
-        restaurant_id: Identifier of its associated restaurant.
+        restaurant_id: Identifier of the associated restaurant.
+
+    Inheritance avoids duplicating shared field definitions
+    between creation and response models.
     """
 
     id: str
@@ -65,20 +66,25 @@ class MenuItem(MenuItemCreate):
 
 
 # ============================================================
-# Menu Item Update
+# Menu Item Updates
 # ============================================================
 
 class MenuItemUpdate(BaseModel):
     """
-    Validate partial updates to existing menu items.
+    Validate partial updates to an existing menu item.
 
-    All fields may be omitted, allowing clients to change
-    only the information they wish to update.
+    All fields may be omitted, allowing clients to supply
+    only the properties they wish to modify.
 
-    The menu item ID and restaurant ID cannot be modified
-    through the declared update fields.
+    Non-null values must satisfy their associated validation
+    rules. Explicit null values are also accepted by this model.
+
+    Menu item and restaurant identifiers are not declared
+    as editable fields.
     """
 
+    # Optional fields allow partial update requests without
+    # requiring clients to resubmit unchanged information.
     name: str | None = Field(default=None, min_length=1)
     description: str | None = None
     price: float | None = Field(default=None, ge=0)

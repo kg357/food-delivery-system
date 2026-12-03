@@ -1,22 +1,23 @@
 
 """
-Repository functions for menu item JSON persistence.
+Repository functions for menu item data persistence.
 
-The menu repository manages menu items stored in
-backend/data/menu_items.json.
-
-Its responsibilities include:
+The menu repository is responsible for:
     - Loading and saving menu item records.
     - Creating menu items with unique identifiers.
     - Updating existing menu items.
-    - Retrieving all items belonging to a restaurant.
-    - Retrieving an individual item by its ID.
+    - Retrieving all menu items associated with a restaurant.
+    - Retrieving individual menu items by their identifiers.
 
 Menu items are associated with restaurants through the
 restaurant_id field.
 
-The optional path parameters allow tests to use temporary
-JSON files without modifying development data.
+The repository handles data access and persistence, while
+business-level validation and authorization are handled
+by the service layer.
+
+Optional storage paths allow tests to use isolated JSON
+files without modifying the application's development data.
 """
 
 
@@ -28,26 +29,24 @@ from app.core.config import MENU_ITEMS_FILE
 
 
 # ============================================================
-# Loading and Saving Menu Items
+# Menu Item Data Loading and Persistence
 # ============================================================
 
 def load_menu_items(path: Path = MENU_ITEMS_FILE) -> list[dict]:
     """
-    Load all menu item records from a JSON file.
+    Load all menu item records from JSON storage.
 
     Args:
         path: Location of the menu items JSON file.
 
     Returns:
-        A list of dictionaries representing menu items.
+        A list of dictionaries representing stored menu items.
 
     Raises:
-        FileNotFoundError: If the specified file does not exist.
+        FileNotFoundError: If the storage file does not exist.
         json.JSONDecodeError: If the file contains invalid JSON.
     """
 
-    # The with statement automatically closes the file.
-    # json.load() converts JSON data into Python objects.
     with path.open("r", encoding="utf-8") as file:
         return json.load(file)
 
@@ -57,25 +56,24 @@ def save_menu_items(
     path: Path = MENU_ITEMS_FILE,
 ) -> None:
     """
-    Save a complete collection of menu items to JSON.
+    Persist the complete collection of menu item records.
 
     Args:
-        items: Menu item dictionaries to save.
+        items: List of menu item dictionaries to save.
         path: Destination JSON file.
 
-    The existing file is overwritten with the supplied items.
-
-    indent=4 formats the JSON with four spaces per indentation
-    level, making stored records easier to inspect.
+    This operation replaces the contents of the existing
+    storage file with the supplied collection.
     """
 
-    # Opening in write mode replaces the file's existing contents.
+    # Indentation keeps stored records human-readable
+    # during development and debugging.
     with path.open("w", encoding="utf-8") as file:
         json.dump(items, file, indent=4)
 
 
 # ============================================================
-# Creating Menu Items
+# Menu Item Creation
 # ============================================================
 
 def create_menu_item(
@@ -84,28 +82,26 @@ def create_menu_item(
     path: Path = MENU_ITEMS_FILE,
 ) -> dict:
     """
-    Create and save a menu item for a restaurant.
+    Create and persist a new menu item for a restaurant.
 
     Args:
-        restaurant_id: ID of the restaurant receiving the item.
-        item_data: Validated menu item fields.
+        restaurant_id: Identifier of the associated restaurant.
+        item_data: Validated menu item information.
         path: Location of the menu items JSON file.
 
     Returns:
-        A dictionary containing the new menu item, including
-        its generated ID and associated restaurant ID.
+        A dictionary representing the newly created menu item,
+        including its generated ID and associated restaurant ID.
 
-    The caller is responsible for verifying that the
-    restaurant exists before invoking this function.
+    The caller is responsible for verifying that the restaurant
+    exists and that the menu item information is valid.
     """
 
-    # Load existing items so they are preserved when saving.
+    # Load existing records so they are preserved when saving.
     items = load_menu_items(path)
 
-    # ** copies the submitted fields into the new dictionary.
-    # uuid4() generates a random UUID for the menu item.
-    # The identifiers are set after item_data so these values
-    # take precedence if matching keys appear in item_data.
+    # Assign identifiers after unpacking item_data so that
+    # server-managed values take precedence over supplied data.
     new_item = {
         **item_data,
         "id": str(uuid4()),
@@ -121,7 +117,7 @@ def create_menu_item(
 
 
 # ============================================================
-# Updating Menu Items
+# Menu Item Updates
 # ============================================================
 
 def update_menu_item(
@@ -134,17 +130,20 @@ def update_menu_item(
     Update an existing menu item associated with a restaurant.
 
     Args:
-        restaurant_id: ID of the restaurant owning the menu item.
-        item_id: Unique ID of the menu item to update.
+        restaurant_id: Identifier of the associated restaurant.
+        item_id: Unique identifier of the menu item to update.
         updates: Dictionary containing the requested changes.
         path: Location of the menu items JSON file.
 
     Returns:
-        The updated menu item dictionary if found.
-        None if no item matches both identifiers.
+        The updated menu item dictionary if a match is found.
+        None if no item matches both supplied identifiers.
 
-    Both restaurant_id and item_id must match to prevent
-    updating an item through an unrelated restaurant.
+    Both identifiers must match to prevent an item from being
+    updated through an unrelated restaurant.
+
+    The caller is responsible for validating the supplied
+    updates and enforcing authorization restrictions.
     """
 
     items = load_menu_items(path)
@@ -154,8 +153,8 @@ def update_menu_item(
             item["id"] == item_id
             and item["restaurant_id"] == restaurant_id
         ):
-            # update() changes only the supplied dictionary keys.
-            # Unspecified fields retain their existing values.
+            # Apply only the supplied changes, preserving
+            # all unspecified menu item properties.
             item.update(updates)
 
             save_menu_items(items, path)
@@ -166,7 +165,7 @@ def update_menu_item(
 
 
 # ============================================================
-# Retrieving Restaurant Menus
+# Restaurant Menu Retrieval
 # ============================================================
 
 def load_menu_items_by_restaurant(
@@ -174,20 +173,21 @@ def load_menu_items_by_restaurant(
     path: Path = MENU_ITEMS_FILE,
 ) -> list[dict]:
     """
-    Retrieve all menu items associated with one restaurant.
+    Retrieve all menu items associated with a restaurant.
 
     Args:
-        restaurant_id: ID of the requested restaurant.
+        restaurant_id: Identifier of the requested restaurant.
         path: Location of the menu items JSON file.
 
     Returns:
         A list of matching menu item dictionaries.
-        An empty list if no menu items belong to the restaurant.
+
+        An empty list if no menu items are associated with
+        the supplied restaurant identifier.
     """
 
     items = load_menu_items(path)
 
-    # A list comprehension selects only matching restaurant IDs.
     return [
         item
         for item in items
@@ -196,7 +196,7 @@ def load_menu_items_by_restaurant(
 
 
 # ============================================================
-# Retrieving Individual Menu Items
+# Individual Menu Item Retrieval
 # ============================================================
 
 def load_menu_item_by_id(
@@ -205,24 +205,24 @@ def load_menu_item_by_id(
     path: Path = MENU_ITEMS_FILE,
 ) -> dict | None:
     """
-    Retrieve a specific menu item belonging to a restaurant.
+    Retrieve a specific menu item associated with a restaurant.
 
     Args:
-        restaurant_id: ID of the associated restaurant.
-        item_id: Unique ID of the requested menu item.
+        restaurant_id: Identifier of the associated restaurant.
+        item_id: Unique identifier of the requested menu item.
         path: Location of the menu items JSON file.
 
     Returns:
-        The matching menu item dictionary, if found.
-        None if the item does not exist or belongs to
-        another restaurant.
+        The matching menu item dictionary if found.
 
-    Checking both IDs ensures that items are retrieved
-    only through their associated restaurant.
+        None if the item does not exist or is associated
+        with a different restaurant.
     """
 
     items = load_menu_items(path)
 
+    # Match both identifiers to ensure the item belongs
+    # to the requested restaurant.
     for item in items:
         if (
             item["id"] == item_id

@@ -2,41 +2,49 @@
 """
 Tests for the restaurant repository layer.
 
-The repository is responsible for reading and writing restaurant
-records to JSON files.
+The restaurant repository is responsible for loading,
+saving, and retrieving restaurant records from JSON storage.
 
 These tests verify:
-    - Loading restaurant records from JSON.
-    - Handling an empty restaurant list.
-    - Finding individual restaurants by ID.
-    - Handling nonexistent restaurant IDs.
-    - Saving restaurant records.
-    - Overwriting existing stored data.
+    - Loading restaurant records from persistent storage.
+    - Handling empty restaurant collections.
+    - Retrieving individual restaurants by their identifiers.
+    - Handling unknown restaurant identifiers.
+    - Creating restaurant storage files.
+    - Persisting complete restaurant collections.
+    - Replacing previously stored restaurant records.
 
-All tests use temporary files to avoid modifying the
-application's development restaurant data.
+All tests use temporary JSON files to avoid modifying
+the application's development restaurant data.
+
+Restaurant business rules, schema validation, and ownership
+verification are tested separately in the service and
+API route test suites.
 """
 
 
 import json
 
 from app.repositories.restaurant_repository import (
-    load_restaurants,
     load_restaurant_by_id,
+    load_restaurants,
     save_restaurants,
 )
 
 
 # ============================================================
-# Loading Restaurants
+# Restaurant Data Loading
 # ============================================================
 
 def test_load_restaurants_reads_isolated_test_data(tmp_path):
     """
-    Verify that the repository loads restaurant records from JSON.
+    Verify that restaurant records can be loaded from JSON.
 
-    Creates a temporary file containing two restaurants, then
-    checks that load_restaurants() returns the expected records.
+    A temporary storage file is initialized with two sample
+    restaurants.
+
+    The repository should return a list containing two
+    records, with the expected restaurant appearing first.
     """
 
     test_data = [
@@ -58,11 +66,10 @@ def test_load_restaurants_reads_isolated_test_data(tmp_path):
         },
     ]
 
-    # tmp_path is a built-in pytest fixture providing a
-    # temporary directory for this test.
     test_file = tmp_path / "restaurants.json"
 
-    # json.dumps() converts Python data into a JSON string.
+    # Establish existing restaurant records independently
+    # of the repository's saving function.
     test_file.write_text(
         json.dumps(test_data),
         encoding="utf-8",
@@ -77,14 +84,20 @@ def test_load_restaurants_reads_isolated_test_data(tmp_path):
 
 def test_load_restaurants_returns_empty_list(tmp_path):
     """
-    Verify that an empty JSON array produces an empty list.
+    Verify that an empty JSON collection returns an empty list.
 
-    An empty restaurant file should not cause an error when
-    it contains valid JSON representing an empty collection.
+    A storage file containing a valid, empty JSON array
+    represents a restaurant collection with no records.
+
+    Loading this collection should not produce an error.
     """
 
     test_file = tmp_path / "restaurants.json"
-    test_file.write_text("[]", encoding="utf-8")
+
+    test_file.write_text(
+        "[]",
+        encoding="utf-8",
+    )
 
     restaurants = load_restaurants(path=test_file)
 
@@ -92,18 +105,21 @@ def test_load_restaurants_returns_empty_list(tmp_path):
 
 
 # ============================================================
-# Loading Individual Restaurants
+# Individual Restaurant Retrieval
 # ============================================================
 
 def test_load_restaurant_by_id_finds_existing_restaurant(data_files):
     """
-    Verify that an existing restaurant can be retrieved by ID.
+    Verify that an existing restaurant can be retrieved by its ID.
 
     The shared data_files fixture provides three sample
-    restaurants in a temporary JSON file.
+    restaurants in temporary JSON storage.
+
+    The repository should retrieve the record corresponding
+    to the requested identifier rather than another restaurant.
     """
 
-    # The underscore ignores the unused menu-items file.
+    # Only the temporary restaurant storage file is required.
     restaurants_file, _ = data_files
 
     restaurant = load_restaurant_by_id(
@@ -118,10 +134,14 @@ def test_load_restaurant_by_id_finds_existing_restaurant(data_files):
 
 def test_load_restaurant_by_id_returns_none_for_unknown_id(data_files):
     """
-    Verify that an unknown restaurant ID returns None.
+    Verify that an unknown restaurant identifier returns None.
 
-    Returning None allows the service layer to decide
-    how to handle a restaurant that does not exist.
+    The requested identifier does not correspond to any
+    restaurant in the shared sample data.
+
+    The repository returns None rather than raising an HTTP
+    exception, allowing the service layer to determine how
+    the missing resource should be handled.
     """
 
     restaurants_file, _ = data_files
@@ -135,16 +155,24 @@ def test_load_restaurant_by_id_returns_none_for_unknown_id(data_files):
 
 
 # ============================================================
-# Saving Restaurants
+# Restaurant Data Persistence
 # ============================================================
 
-def test_save_restaurants_writes_json_file(tmp_path, restaurant_data):
+def test_save_restaurants_writes_json_file(
+    tmp_path,
+    restaurant_data,
+):
     """
-    Verify that restaurant records can be saved to JSON.
+    Verify that restaurant records can be persisted to JSON.
 
-    The shared restaurant_data fixture supplies sample records.
-    The test confirms that the file is created and that its
-    contents match the supplied data.
+    The shared restaurant_data fixture supplies sample
+    restaurant records.
+
+    The repository should create the destination file
+    and write the complete supplied collection.
+
+    Reading the resulting JSON directly verifies that
+    persistent storage contains the expected records.
     """
 
     test_file = tmp_path / "restaurants.json"
@@ -154,9 +182,11 @@ def test_save_restaurants_writes_json_file(tmp_path, restaurant_data):
         path=test_file,
     )
 
+    # Confirm that the destination storage file was created.
     assert test_file.exists()
 
-    # Load the saved JSON to verify the actual file contents.
+    # Read the JSON directly to verify persistence
+    # independently of the repository's loading function.
     with test_file.open(encoding="utf-8") as file:
         saved_data = json.load(file)
 
@@ -164,20 +194,33 @@ def test_save_restaurants_writes_json_file(tmp_path, restaurant_data):
 
 
 def test_save_restaurants_overwrites_existing_data(
-    tmp_path, restaurant_data
+    tmp_path,
+    restaurant_data,
 ):
     """
     Verify that saving a restaurant collection replaces old data.
 
-    An existing file contains a restaurant with ID 999.
-    After saving the new collection, that old record should
-    no longer be present.
+    Temporary storage is initialized with an existing
+    restaurant record that is not part of the new collection.
+
+    Saving the new collection should replace the previous
+    contents rather than append the new records.
+
+    The resulting collection should match the supplied
+    records and exclude the previously stored restaurant.
     """
 
     test_file = tmp_path / "restaurants.json"
 
+    # Establish an existing record that should be removed
+    # when the complete restaurant collection is replaced.
     test_file.write_text(
-        json.dumps([{"id": 999, "name": "Old Restaurant"}]),
+        json.dumps([
+            {
+                "id": 999,
+                "name": "Old Restaurant",
+            },
+        ]),
         encoding="utf-8",
     )
 
@@ -188,5 +231,9 @@ def test_save_restaurants_overwrites_existing_data(
 
     saved_data = load_restaurants(path=test_file)
 
+    # Verify that the complete stored collection matches
+    # the newly supplied restaurant records.
     assert saved_data == restaurant_data
+
+    # Confirm that the previous record was not retained.
     assert all(item["id"] != 999 for item in saved_data)

@@ -1,19 +1,24 @@
 
 """
-Business logic for restaurant operations.
+Business logic for restaurant management.
 
-The restaurant service layer sits between FastAPI routes
-and the restaurant repository.
-
-Its responsibilities include:
-    - Retrieving and filtering restaurants.
-    - Finding individual restaurants.
-    - Creating new restaurants.
+The restaurant service is responsible for:
+    - Retrieving and filtering restaurant records.
+    - Retrieving individual restaurants by their identifiers.
+    - Creating and persisting new restaurants.
     - Verifying restaurant ownership.
     - Updating existing restaurant information.
 
-The repository handles JSON persistence, while this
-service handles business rules and missing-resource errors.
+The repository layer handles persistent JSON storage, while
+the service layer enforces business rules, coordinates data
+operations, and handles missing-resource errors.
+
+Restaurant ownership is verified before existing restaurant
+records are modified. Authentication of the requesting user
+is handled separately by the API layer.
+
+Alternative storage paths are supported by creation, ownership,
+and update operations to allow isolated testing.
 """
 
 
@@ -36,7 +41,7 @@ from app.schemas.restaurant import (
 
 
 # ============================================================
-# Restaurant Retrieval and Filtering
+# Restaurant Collection Retrieval and Filtering
 # ============================================================
 
 def get_all_restaurants(
@@ -44,22 +49,32 @@ def get_all_restaurants(
     min_rating: float | None = None,
 ) -> list[Restaurant]:
     """
-    Retrieve restaurants, optionally filtering by cuisine and rating.
+    Retrieve restaurants matching the supplied search filters.
 
     Args:
-        cuisine: Optional cuisine type. Matching is case-insensitive.
-        min_rating: Optional minimum restaurant rating (inclusive).
+        cuisine: Optional cuisine type. Matching is
+            case-insensitive.
+        min_rating: Optional minimum restaurant rating,
+            inclusive of the supplied value.
 
     Returns:
-        A list of Restaurant models matching all supplied filters.
-        An empty list if no restaurants match.
+        A list of Restaurant models matching all supplied
+        filters.
+
+        An empty list if no restaurants satisfy the
+        requested criteria.
+
+    When no filters are supplied, all stored restaurants
+    are returned.
+
+    When multiple filters are supplied, restaurants must
+    satisfy every applicable filter.
     """
 
     restaurants = load_restaurants()
 
-    # Only include restaurants matching the requested cuisine.
-    # Case-insensitive comparison allows "italian" and "Italian"
-    # to produce the same results.
+    # Compare cuisine names without considering capitalization
+    # so equivalent search terms produce the same results.
     if cuisine:
         restaurants = [
             restaurant
@@ -67,8 +82,9 @@ def get_all_restaurants(
             if restaurant["cuisine"].lower() == cuisine.lower()
         ]
 
-    # Include restaurants with ratings equal to or above the
-    # supplied minimum. The explicit None check allows 0.0.
+    # Include restaurants meeting or exceeding the minimum
+    # rating. An explicit None check ensures that a minimum
+    # rating of 0.0 is treated as a valid filter.
     if min_rating is not None:
         restaurants = [
             restaurant
@@ -76,30 +92,36 @@ def get_all_restaurants(
             if restaurant["rating"] >= min_rating
         ]
 
-    # Convert stored dictionaries to validated Pydantic models.
-    # **restaurant unpacks dictionary keys into model arguments.
+    # Convert stored dictionaries into validated response models.
     return [
         Restaurant(**restaurant)
         for restaurant in restaurants
     ]
 
 
+# ============================================================
+# Individual Restaurant Retrieval
+# ============================================================
+
 def get_restaurant_by_id(restaurant_id: int) -> Restaurant:
     """
-    Retrieve one restaurant by its ID.
+    Retrieve an individual restaurant by its unique identifier.
 
     Args:
         restaurant_id: Identifier of the requested restaurant.
 
     Returns:
-        The matching Restaurant model.
+        A Restaurant model representing the requested record.
 
     Raises:
-        HTTPException: Status 404 if the restaurant does not exist.
+        HTTPException:
+            404 if the requested restaurant does not exist.
     """
 
     restaurant = load_restaurant_by_id(restaurant_id)
 
+    # Convert a missing repository record into an HTTP
+    # missing-resource error.
     if restaurant is None:
         raise HTTPException(
             status_code=404,
@@ -124,23 +146,30 @@ def create_restaurant(
     Args:
         restaurant_data: Validated restaurant creation information.
         owner_id: Identifier of the restaurant's owner.
-        path: Location of the restaurant JSON file.
+        path: Location of restaurant JSON storage.
 
     Returns:
-        The newly created Restaurant model.
+        A Restaurant model representing the newly created
+        restaurant.
 
-    New restaurants receive:
-        - A unique integer ID.
-        - The supplied owner ID.
+    Newly created restaurants receive:
+        - A unique positive integer identifier.
+        - The supplied restaurant owner identifier.
         - An initial rating of 0.0.
+
+    The caller is responsible for authenticating the restaurant
+    owner and verifying their permission to create restaurants.
     """
 
-    # Load existing records so creating a restaurant preserves them.
+    # Load existing records so they are preserved when the
+    # newly created restaurant is added to storage.
     raw_data = load_restaurants(path)
 
-    # Find the smallest unused positive restaurant ID.
+    # Assign the smallest unused positive restaurant identifier.
     new_id = generate_restaurant_id(raw_data)
 
+    # Server-managed properties are assigned independently
+    # of the client-supplied restaurant information.
     new_restaurant = Restaurant(
         id=new_id,
         owner_id=owner_id,
@@ -150,8 +179,8 @@ def create_restaurant(
         address=restaurant_data.address,
     )
 
-    # model_dump() converts the Pydantic model to a dictionary
-    # suitable for JSON serialization.
+    # Convert the validated model into a dictionary suitable
+    # for persistent JSON storage.
     raw_data.append(new_restaurant.model_dump())
 
     save_restaurants(raw_data, path)
@@ -160,7 +189,7 @@ def create_restaurant(
 
 
 # ============================================================
-# Restaurant Ownership
+# Restaurant Ownership Verification
 # ============================================================
 
 def verify_restaurant_ownership(
@@ -169,29 +198,36 @@ def verify_restaurant_ownership(
     path: Path = RESTAURANTS_FILE,
 ) -> Restaurant:
     """
-    Verify that a restaurant exists and belongs to the supplied owner.
+    Verify that a restaurant belongs to the supplied owner.
 
     Args:
         restaurant_id: Identifier of the requested restaurant.
-        owner_id: Expected owner identifier.
-        path: Location of the restaurant JSON file.
+        owner_id: Expected identifier of the restaurant owner.
+        path: Location of restaurant JSON storage.
 
     Returns:
-        The Restaurant model when ownership matches.
+        A Restaurant model representing the restaurant
+        when ownership is verified successfully.
 
     Raises:
         HTTPException:
             403 if the restaurant belongs to another owner.
-            404 if the restaurant does not exist.
+            404 if the requested restaurant does not exist.
 
-    This verifies the supplied owner ID against stored data.
-    It does not authenticate the identity of an API caller.
+    This operation verifies the relationship between a stored
+    restaurant record and a supplied owner identifier.
+
+    It does not authenticate the requesting user or independently
+    verify that the supplied owner identifier belongs to them.
     """
 
     restaurants = load_restaurants(path)
 
     for restaurant in restaurants:
         if restaurant["id"] == restaurant_id:
+
+            # Reject modifications requested using an owner
+            # identifier that does not match the stored record.
             if restaurant["owner_id"] != owner_id:
                 raise HTTPException(
                     status_code=403,
@@ -220,46 +256,63 @@ def update_restaurant(
     path: Path = RESTAURANTS_FILE,
 ) -> Restaurant:
     """
-    Update an existing restaurant's editable fields.
+    Update the editable properties of an existing restaurant.
 
     Args:
         restaurant_id: Identifier of the restaurant to update.
-        owner_id: Expected owner identifier.
-        update_data: Validated partial update information.
-        path: Location of the restaurant JSON file.
+        owner_id: Expected identifier of the restaurant owner.
+        update_data: Validated partial restaurant update.
+        path: Location of restaurant JSON storage.
 
     Returns:
-        The updated Restaurant model.
+        A Restaurant model representing the updated restaurant.
 
     Raises:
         HTTPException:
-            403 if the supplied owner ID does not match.
-            404 if the restaurant does not exist.
+            403 if the supplied owner identifier does not
+                match the restaurant's stored owner identifier.
+            404 if the requested restaurant does not exist.
+
+    Only properties explicitly supplied through the update
+    model are modified. Omitted properties retain their
+    existing values.
+
+    Protected properties, including restaurant identifiers,
+    owner identifiers, and ratings, are excluded from the
+    restaurant update schema.
     """
 
-    # Reject unauthorized or nonexistent restaurant updates
-    # before making changes to stored data.
-    verify_restaurant_ownership(restaurant_id, owner_id, path)
+    # Verify restaurant existence and ownership before
+    # modifying any persistent restaurant information.
+    verify_restaurant_ownership(
+        restaurant_id,
+        owner_id,
+        path,
+    )
 
     restaurants = load_restaurants(path)
 
-    # exclude_unset=True includes only fields explicitly supplied
-    # in the PATCH request, preserving all omitted fields.
+    # Include only fields explicitly supplied by the client,
+    # preserving existing values for omitted properties.
     changes = update_data.model_dump(exclude_unset=True)
 
     for restaurant in restaurants:
         if restaurant["id"] == restaurant_id:
-            # Update only the requested fields.
+
+            # Apply the requested changes without replacing
+            # unrelated restaurant properties.
             restaurant.update(changes)
 
+            # Validate the complete updated record before
+            # persisting the modified restaurant collection.
             updated_restaurant = Restaurant(**restaurant)
 
             save_restaurants(restaurants, path)
 
             return updated_restaurant
 
-    # Defensive fallback if the restaurant is no longer present
-    # between the ownership check and the repository read.
+    # Defensive fallback if the requested restaurant is
+    # removed between ownership verification and retrieval.
     raise HTTPException(
         status_code=404,
         detail="Restaurant not found.",

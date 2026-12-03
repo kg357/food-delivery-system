@@ -1,12 +1,13 @@
 
 """
-Utilities for generating restaurant and owner identifiers.
+Utilities for generating unique application identifiers.
 
 Restaurant IDs are positive integers that do not conflict
-with IDs already present in the restaurant data.
+with IDs already present in restaurant storage.
 
-Owner IDs are generated as UUID strings, providing identifiers
-that are extremely unlikely to collide.
+Owner, order, cart, and customer IDs are generated as UUID
+strings, providing identifiers that are extremely unlikely
+to collide.
 """
 
 
@@ -26,13 +27,11 @@ def generate_restaurant_id(restaurants: list[dict]) -> int:
             an integer 'id' field.
 
     Returns:
-        An integer ID that does not occur in the existing records.
-
-    The algorithm starts at 1 and finds the smallest positive
-    integer that is not already in use.
+        The smallest positive integer that is not already assigned
+        to an existing restaurant.
     """
 
-    # A set comprehension collects existing IDs for efficient lookup.
+    # Collect existing IDs in a set for efficient membership checks.
     existing_ids = {
         restaurant["id"]
         for restaurant in restaurants
@@ -53,43 +52,51 @@ def generate_restaurant_id(restaurants: list[dict]) -> int:
 
 def generate_owner_id() -> str:
     """
-    Generate a new owner identifier.
+    Generate a unique owner identifier.
 
     Returns:
         A UUID version 4 represented as a string.
-
-    uuid4() produces a random UUID. Converting it to a string
-    makes it suitable for JSON storage and API responses.
     """
     return str(uuid4())
 
+
+# ============================================================
+# Order ID Generation
+# ============================================================
 
 def generate_order_id() -> str:
     """
-    Generate a new order identifier.
+    Generate a unique order identifier.
 
     Returns:
         A UUID version 4 represented as a string.
-
-    This function is similar to generate_owner_id, providing
-    unique identifiers for orders.
     """
     return str(uuid4())
 
+
+# ============================================================
+# Cart ID Generation
+# ============================================================
 
 def generate_cart_id() -> str:
-    """Generate a UUID string for a new active cart."""
-    return str(uuid4())
-
-    
-def generate_customer_id() -> str:
     """
-    Generate a new customer identifier.
+    Generate a unique identifier for a new active cart.
 
     Returns:
         A UUID version 4 represented as a string.
+    """
+    return str(uuid4())
 
-    Customer IDs are strings, matching the customer_id field
-    used by the order records.
+
+# ============================================================
+# Customer ID Generation
+# ============================================================
+
+def generate_customer_id() -> str:
+    """
+    Generate a unique customer identifier.
+
+    Returns:
+        A UUID version 4 represented as a string.
     """
     return str(uuid4())
