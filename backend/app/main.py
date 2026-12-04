@@ -44,6 +44,7 @@ from app.api.routes.menu import router as menu_router
 from app.api.routes.orders import router as order_router
 from app.api.routes.restaurants import router as restaurant_router
 from app.services.cart_service import CartError
+from app.api.routes import report
 
 
 # ============================================================
@@ -139,3 +140,6 @@ app.include_router(auth_router)
 
 # Shopping cart validation, checkout, and order creation.
 app.include_router(checkout_router)
+
+# Report generation.
+app.include_router(report.router)
