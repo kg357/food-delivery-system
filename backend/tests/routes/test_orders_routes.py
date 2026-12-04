@@ -478,3 +478,82 @@ def test_get_order_status_does_not_modify_storage(
     after = populated_order_storage.read_text(encoding="utf-8")
 
     assert after == before
+
+
+# ============================================================
+# Order Status Authorization
+# ============================================================
+
+def test_order_status_requires_authentication(
+    order_routes_client,
+):
+    """
+    Verify that an unauthenticated request returns HTTP 401.
+
+    No authentication override or bearer token is supplied.
+    """
+
+    response = order_routes_client.get("/orders/order-1/status")
+
+    assert response.status_code == 401
+
+
+def test_order_status_rejects_invalid_token(
+    order_routes_client,
+):
+    """
+    Verify that an invalid bearer token returns HTTP 401.
+    """
+
+    response = order_routes_client.get(
+        "/orders/order-1/status",
+        headers={"Authorization": "Bearer not-a-real-token"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_customer_cannot_view_another_customers_order_status(
+    customer_client,
+):
+    """
+    Verify that a customer cannot see another customer's status.
+
+    Order 2 belongs to Customer 2, while the authenticated
+    user is Customer 1.
+    """
+
+    response = customer_client.get("/orders/order-2/status")
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("role", ["restaurant_owner", "admin"])
+def test_non_customer_cannot_view_order_status(
+    order_client_factory,
+    role,
+):
+    """
+    Verify that the status endpoint requires the customer role.
+    """
+
+    client = order_client_factory(
+        user_id="staff-1",
+        role=role,
+    )
+
+    response = client.get("/orders/order-1/status")
+
+    assert response.status_code == 403
+
+
+def test_forbidden_status_response_does_not_leak_the_status(
+    customer_client,
+):
+    """
+    Verify that a rejected request reveals nothing about the order.
+    """
+
+    response = customer_client.get("/orders/order-2/status")
+
+    assert "status" not in response.json()
