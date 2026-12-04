@@ -257,3 +257,101 @@ def test_order_retrieval_does_not_modify_storage(
         populated_order_storage.read_bytes()
         == original
     )
+
+
+# ============================================================
+# Orders Saved Without a Status
+# ============================================================
+
+def make_old_order(order_id="old-order", customer_id=CUSTOMER_ID):
+    """
+    Build an order saved before statuses existed.
+
+    The record intentionally has no status field.
+    """
+
+    return {
+        "id": order_id,
+        "customer_id": customer_id,
+        "restaurant_id": 1,
+        "items": [],
+        "subtotal": 0.0,
+        "total": 0.0,
+    }
+
+
+def test_get_order_without_status_reads_as_placed(
+    isolated_order_storage,
+):
+    """
+    Verify that an older order with no status reads as placed.
+    """
+
+    import json
+
+    isolated_order_storage.write_text(
+        json.dumps([make_old_order()]),
+        encoding="utf-8",
+    )
+
+    order = get_order("old-order")
+
+    assert order["status"] == "placed"
+
+
+def test_customer_orders_without_status_read_as_placed(
+    isolated_order_storage,
+):
+    """
+    Verify that older orders in a history read as placed.
+    """
+
+    import json
+
+    isolated_order_storage.write_text(
+        json.dumps([make_old_order()]),
+        encoding="utf-8",
+    )
+
+    orders = get_orders_by_customer(CUSTOMER_ID)
+
+    assert [order["status"] for order in orders] == ["placed"]
+
+
+def test_reading_order_without_status_does_not_modify_storage(
+    isolated_order_storage,
+):
+    """
+    Verify that defaulting the status does not rewrite the file.
+
+    The default is applied to a copy, so the stored record
+    stays exactly as it was saved.
+    """
+
+    import json
+
+    isolated_order_storage.write_text(
+        json.dumps([make_old_order()]),
+        encoding="utf-8",
+    )
+    before = isolated_order_storage.read_text(encoding="utf-8")
+
+    get_order("old-order")
+    get_orders_by_customer(CUSTOMER_ID)
+
+    after = isolated_order_storage.read_text(encoding="utf-8")
+
+    assert after == before
+
+
+def test_existing_status_is_not_replaced(
+    populated_order_storage,
+    order_data,
+):
+    """
+    Verify that an order which already has a status keeps it.
+    """
+
+    order = get_order(ORDER_ID)
+
+    assert order["status"] == order_data[0]["status"]
