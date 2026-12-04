@@ -25,7 +25,11 @@ requests.
 """
 
 
+import json
+
 import pytest
+
+from app.core.order_status import ORDER_STATUSES
 
 
 # ============================================================
@@ -334,3 +338,143 @@ def test_order_endpoints_require_authentication(
     response = order_routes_client.get(endpoint)
 
     assert response.status_code == 401
+
+
+# ============================================================
+# Order Status Retrieval
+# ============================================================
+
+def write_orders(storage, orders):
+    """
+    Replace the contents of the isolated order storage file.
+    """
+
+    storage.write_text(json.dumps(orders), encoding="utf-8")
+
+
+def make_status_order(status=None):
+    """
+    Build an order owned by Customer 1, with an optional status.
+
+    When no status is given, the field is left out, which
+    represents an order saved before statuses existed.
+    """
+
+    order = {
+        "id": "order-1",
+        "customer_id": "customer-1",
+        "restaurant_id": 1,
+        "items": [],
+        "subtotal": 0.0,
+        "total": 0.0,
+    }
+
+    if status is not None:
+        order["status"] = status
+
+    return order
+
+
+def test_get_order_status_returns_id_and_status(
+    customer_client,
+):
+    """
+    Verify that the status endpoint returns the order's id
+    and its current status.
+    """
+
+    response = customer_client.get("/orders/order-1/status")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": "order-1",
+        "status": "placed",
+    }
+
+
+@pytest.mark.parametrize("status", ORDER_STATUSES)
+def test_get_order_status_returns_each_supported_status(
+    customer_client,
+    populated_order_storage,
+    status,
+):
+    """
+    Verify that every supported status is reported correctly.
+    """
+
+    write_orders(
+        populated_order_storage,
+        [make_status_order(status)],
+    )
+
+    response = customer_client.get("/orders/order-1/status")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == status
+
+
+def test_get_order_status_defaults_to_placed_when_missing(
+    customer_client,
+    populated_order_storage,
+):
+    """
+    Verify that an order saved without a status reports placed.
+    """
+
+    write_orders(
+        populated_order_storage,
+        [make_status_order()],
+    )
+
+    response = customer_client.get("/orders/order-1/status")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "placed"
+
+
+def test_get_order_status_returns_404_for_missing_order(
+    customer_client,
+):
+    """
+    Verify that an unknown order returns HTTP 404.
+    """
+
+    response = customer_client.get("/orders/missing-order/status")
+
+    assert response.status_code == 404
+
+
+def test_get_order_status_response_has_only_id_and_status(
+    customer_client,
+):
+    """
+    Verify that no other order details are returned.
+
+    In particular, the customer identifier must not appear
+    in the response.
+    """
+
+    response = customer_client.get("/orders/order-1/status")
+
+    assert set(response.json()) == {"id", "status"}
+
+
+def test_get_order_status_does_not_modify_storage(
+    customer_client,
+    populated_order_storage,
+):
+    """
+    Verify that reading a status leaves the stored data unchanged.
+    """
+
+    write_orders(
+        populated_order_storage,
+        [make_status_order()],
+    )
+    before = populated_order_storage.read_text(encoding="utf-8")
+
+    customer_client.get("/orders/order-1/status")
+
+    after = populated_order_storage.read_text(encoding="utf-8")
+
+    assert after == before

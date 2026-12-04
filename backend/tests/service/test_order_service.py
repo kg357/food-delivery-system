@@ -30,6 +30,7 @@ import pytest
 
 from app.services.order_service import (
     get_order,
+    get_order_status,
     get_orders_by_customer,
 )
 
@@ -355,3 +356,52 @@ def test_existing_status_is_not_replaced(
     order = get_order(ORDER_ID)
 
     assert order["status"] == order_data[0]["status"]
+
+
+# ============================================================
+# Order Status Retrieval
+# ============================================================
+
+def test_get_order_status_returns_id_owner_and_status(
+    populated_order_storage,
+):
+    """
+    Verify that the service returns the order's id, owner,
+    and current status.
+    """
+
+    result = get_order_status(ORDER_ID)
+
+    assert result == {
+        "id": ORDER_ID,
+        "customer_id": CUSTOMER_ID,
+        "status": "placed",
+    }
+
+
+def test_get_order_status_raises_error_for_missing_order(
+    populated_order_storage,
+):
+    """
+    Verify that an unknown order identifier raises ValueError.
+    """
+
+    with pytest.raises(ValueError, match="Order not found"):
+        get_order_status(MISSING_ORDER_ID)
+
+
+def test_get_order_status_defaults_to_placed(
+    isolated_order_storage,
+):
+    """
+    Verify that an older order with no status reports placed.
+    """
+
+    import json
+
+    isolated_order_storage.write_text(
+        json.dumps([make_old_order()]),
+        encoding="utf-8",
+    )
+
+    assert get_order_status("old-order")["status"] == "placed"
