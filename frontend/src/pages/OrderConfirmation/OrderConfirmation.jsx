@@ -7,6 +7,7 @@ import {
 } from "react-router-dom";
 
 import { getOrder } from "../../api/orders";
+import OrderStatusBadge from "../../components/OrderStatusBadge/OrderStatusBadge";
 
 import "./OrderConfirmation.css";
 
@@ -106,6 +107,11 @@ function OrderConfirmation() {
                 <div className="confirmation-row">
                     <span>Restaurant ID</span>
                     <span>{order.restaurant_id}</span>
+                </div>
+
+                <div className="confirmation-row">
+                    <span>Status</span>
+                    <OrderStatusBadge status={order.status} />
                 </div>
             </section>
 
