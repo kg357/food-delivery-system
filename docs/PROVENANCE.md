@@ -129,3 +129,15 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - Purpose: Implement the checkout service that creates an order from a validated cart, persists it, clears the cart only after success, adds the POST /customers/{customer_id}/checkout endpoint, and writes the service tests.
 - Influence: Helped with the checkout function structure, cart-clearing logic, route error handling, and test setup (including the temporary CartRepository monkeypatch). I reviewed the code, adjusted the repository handling so tests use the temp file, and ran the tests.
 - Validation: Full backend suite also passes
+
+## Entry 13 — Order status viewing (US K1: K1.1-K1.8)
+
+- Student(s): Aleem Shaik
+- Artifact: `backend/app/core/order_status.py`, `backend/app/schemas/order.py` (status validation, `OrderStatusResponse`), `backend/app/services/order_service.py` (`get_order_status`, default status), `backend/app/api/routes/orders.py` (`GET /orders/{order_id}/status`), `frontend/src/utils/orderStatus.js`, `frontend/src/components/OrderStatusBadge/`, `frontend/src/api/orders.js` (`getOrderStatus`), `frontend/src/pages/OrderHistory/OrderHistory.jsx`, `frontend/src/pages/OrderConfirmation/OrderConfirmation.jsx`, and the new backend and frontend tests
+- Label: AI-GENERATED
+- AI tool: Claude
+- Purpose: Generate the shared list of order statuses, status validation on the order schema, the status endpoint with owner-only access, the status display and refresh on the order pages, and tests for all of it.
+- Influence: Helped with code generation, following the structure and style of the team's existing route / service / repository layers and test fixtures. I chose the task breakdown (K1.1-K1.8), agreed the plan for each layer before it was written (one shared status list, ownership checked in the route like the other order routes, orders saved without a status read as placed), and ran the tests.
+- Validation: `python -m pytest` passes locally (402 passed) and `npx vitest run` passes locally (115 passed); the frontend builds with `vite build`. GitHub Actions to confirm on the pull request.
+- PR or commit: Closes issues #255 and its tasks #256-#263 (K1.1-K1.8)
+

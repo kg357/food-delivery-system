@@ -7,6 +7,8 @@ This module defines:
     - CustomerSnapshot: Preserves customer information.
     - RestaurantSnapshot: Preserves restaurant information.
     - Order: Represents a recorded customer order.
+    - OrderStatusResponse: The id and status returned by the
+      order status endpoint.
 
 Unlike shopping carts, orders contain recorded prices,
 quantities, and totals rather than dynamically computed
@@ -18,7 +20,9 @@ changes to customer profiles or restaurant records.
 """
 
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.order_status import DEFAULT_STATUS, is_valid_status
 
 
 # ============================================================
@@ -106,6 +110,10 @@ class Order(BaseModel):
     New model instances default to a status of "placed"
     when no alternative status is supplied.
 
+    The status must be one of the supported order statuses
+    defined in app.core.order_status. Any other value, such
+    as a misspelled or differently-cased status, is rejected.
+
     Customer and restaurant snapshots are optional, allowing
     the model to represent records without snapshot information.
     """
@@ -119,7 +127,46 @@ class Order(BaseModel):
     subtotal: float
     total: float
 
-    status: str = "placed"
+    status: str = DEFAULT_STATUS
 
     customer_snapshot: CustomerSnapshot | None = None
     restaurant_snapshot: RestaurantSnapshot | None = None
+
+    @field_validator("status")
+    @classmethod
+    def status_must_be_supported(cls, value: str) -> str:
+        """
+        Reject order statuses that are not supported.
+
+        Args:
+            value: The status supplied for the order.
+
+        Returns:
+            The same status when it is supported.
+
+        Raises:
+            ValueError: If the status is not one of the
+                supported order statuses.
+        """
+
+        if not is_valid_status(value):
+            raise ValueError(f"Unsupported order status: {value}")
+
+        return value
+
+
+# ============================================================
+# Order Status Response
+# ============================================================
+
+class OrderStatusResponse(BaseModel):
+    """
+    Represent the response of the order status endpoint.
+
+    Only the order identifier and its current status are
+    returned. Other order details, such as the customer
+    identifier, are intentionally left out.
+    """
+
+    id: str
+    status: str

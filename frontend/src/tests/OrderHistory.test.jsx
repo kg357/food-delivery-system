@@ -28,12 +28,14 @@ import OrderConfirmation from "../pages/OrderConfirmation/OrderConfirmation";
 import {
     getOrderHistory,
     getOrder,
+    getOrderStatus,
 } from "../api/orders";
 
 // Mock the order API so no backend is required.
 vi.mock("../api/orders", () => ({
     getOrderHistory: vi.fn(),
     getOrder: vi.fn(),
+    getOrderStatus: vi.fn(),
     checkout: vi.fn(),
 }));
 
@@ -111,6 +113,10 @@ describe("Order History", () => {
 
         getOrderHistory.mockResolvedValue(orders);
         getOrder.mockResolvedValue(orders[0]);
+        getOrderStatus.mockResolvedValue({
+            id: orders[0].id,
+            status: "placed",
+        });
     });
 
     test("displays a loading message", () => {

@@ -1,0 +1,45 @@
+
+.order-status-badge {
+    display: inline-block;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    background: #e5e7eb;
+    color: #374151;
+}
+
+.order-status-placed {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.order-status-confirmed {
+    background: #e0e7ff;
+    color: #3730a3;
+}
+
+.order-status-preparing {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.order-status-ready {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.order-status-out_for_delivery {
+    background: #cffafe;
+    color: #155e75;
+}
+
+.order-status-delivered {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.order-status-cancelled {
+    background: #fee2e2;
+    color: #991b1b;
+}

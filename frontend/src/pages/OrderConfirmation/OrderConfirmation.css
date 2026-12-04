@@ -113,3 +113,28 @@
         padding: 20px;
     }
 }
+
+.confirmation-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.confirmation-status-refresh {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid #9ca3af;
+    border-radius: 6px;
+    background: white;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.confirmation-status-refresh:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.confirmation-status-error {
+    margin: 0.5rem 0 0;
+    color: #b91c1c;
+}

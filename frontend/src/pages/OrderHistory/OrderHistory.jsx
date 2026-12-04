@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { getOrderHistory } from "../../api/orders";
+import OrderStatusBadge from "../../components/OrderStatusBadge/OrderStatusBadge";
 
 import "./OrderHistory.css";
 
@@ -127,6 +128,13 @@ function OrderHistory() {
                                     <p>
                                         <strong>Items:</strong>{" "}
                                         {itemCount}
+                                    </p>
+
+                                    <p>
+                                        <strong>Status:</strong>{" "}
+                                        <OrderStatusBadge
+                                            status={order.status}
+                                        />
                                     </p>
                                 </div>
 

@@ -28,8 +28,10 @@ Order creation is handled separately by the checkout routes.
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.dependencies import CUSTOMER, require_role
+from app.schemas.order import OrderStatusResponse
 from app.services.order_service import (
     get_order,
+    get_order_status,
     get_orders_by_customer,
 )
 
@@ -95,6 +97,58 @@ def order_details(
             status_code=404,
             detail=str(error),
         ) from error
+
+
+# ============================================================
+# Order Status Retrieval
+# ============================================================
+
+@router.get(
+    "/orders/{order_id}/status",
+    response_model=OrderStatusResponse,
+)
+def order_status(
+    order_id: str,
+    user: dict = Depends(require_role(CUSTOMER)),  # noqa: B008
+):
+    """
+    Retrieve the current status of an order owned by the customer.
+
+    Args:
+        order_id: Unique identifier of the requested order.
+        user: Authenticated customer's account information.
+
+    Returns:
+        The order's identifier and current status.
+
+    HTTP Responses:
+        200: The order status was successfully retrieved.
+        401: Authentication credentials are missing or invalid.
+        403: The user does not have the customer role, does
+            not own the requested order, or is inactive.
+        404: The requested order does not exist.
+
+    Ownership is checked the same way as for individual order
+    retrieval. The response contains only the order identifier
+    and its status.
+    """
+
+    try:
+        order = get_order_status(order_id)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+    if order["customer_id"] != user["id"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this order.",
+        )
+
+    return {"id": order["id"], "status": order["status"]}
 
 
 # ============================================================

@@ -63,6 +63,16 @@ export async function getOrder(orderId) {
     );
 }
 
+// Retrieve the current status of an individual order.
+//
+// The request uses the signed-in customer's token, and the
+// backend only returns the status of that customer's own orders.
+export async function getOrderStatus(orderId) {
+    return orderRequest(
+        `/orders/${encodeURIComponent(orderId)}/status`
+    );
+}
+
 // Retrieve the signed-in customer's order history.
 export async function getOrderHistory() {
     const session = getSession();
