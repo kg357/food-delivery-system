@@ -1,12 +1,12 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     Link,
     useLocation,
     useParams,
 } from "react-router-dom";
 
-import { getOrder } from "../../api/orders";
+import { getOrder, getOrderStatus } from "../../api/orders";
 import OrderStatusBadge from "../../components/OrderStatusBadge/OrderStatusBadge";
 
 import "./OrderConfirmation.css";
@@ -23,8 +23,36 @@ function OrderConfirmation() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
+    // The latest status reported by the status endpoint.
+    const [currentStatus, setCurrentStatus] = useState(null);
+    const [statusError, setStatusError] = useState("");
+    const [refreshingStatus, setRefreshingStatus] =
+        useState(false);
+
     const justPlaced =
         location.state?.checkoutSuccess === true;
+
+    // Ask the backend for the order's current status.
+    const refreshStatus = useCallback(async () => {
+        setRefreshingStatus(true);
+        setStatusError("");
+
+        try {
+            const data = await getOrderStatus(orderId);
+
+            setCurrentStatus(data?.status ?? null);
+        } catch (err) {
+            setStatusError(err.message);
+        } finally {
+            setRefreshingStatus(false);
+        }
+    }, [orderId]);
+
+    // Load the current status whenever a different order is shown.
+    useEffect(() => {
+        setCurrentStatus(null);
+        refreshStatus();
+    }, [refreshStatus]);
 
     useEffect(() => {
         let active = true;
@@ -111,8 +139,34 @@ function OrderConfirmation() {
 
                 <div className="confirmation-row">
                     <span>Status</span>
-                    <OrderStatusBadge status={order.status} />
+
+                    <span className="confirmation-status">
+                        <OrderStatusBadge
+                            status={currentStatus ?? order.status}
+                        />
+
+                        <button
+                            type="button"
+                            className="confirmation-status-refresh"
+                            onClick={refreshStatus}
+                            disabled={refreshingStatus}
+                        >
+                            {refreshingStatus
+                                ? "Refreshing..."
+                                : "Refresh status"}
+                        </button>
+                    </span>
                 </div>
+
+                {statusError && (
+                    <p
+                        role="alert"
+                        className="confirmation-status-error"
+                    >
+                        Unable to load the latest status:{" "}
+                        {statusError}
+                    </p>
+                )}
             </section>
 
             <section className="confirmation-card">

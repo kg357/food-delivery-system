@@ -32,7 +32,11 @@ import {
     clearCart,
 } from "../api/cart";
 
-import { checkout, getOrder } from "../api/orders";
+import {
+    checkout,
+    getOrder,
+    getOrderStatus,
+} from "../api/orders";
 
 // Mock API calls without contacting FastAPI.
 vi.mock("../api/cart", () => ({
@@ -45,6 +49,7 @@ vi.mock("../api/cart", () => ({
 vi.mock("../api/orders", () => ({
     checkout: vi.fn(),
     getOrder: vi.fn(),
+    getOrderStatus: vi.fn(),
     getOrderHistory: vi.fn(),
 }));
 
@@ -117,6 +122,10 @@ describe("Checkout", () => {
 
         getCart.mockResolvedValue(populatedCart);
         getOrder.mockResolvedValue(createdOrder);
+        getOrderStatus.mockResolvedValue({
+            id: createdOrder.id,
+            status: "placed",
+        });
     });
 
     test("successfully creates an order and navigates to confirmation", async () => {
