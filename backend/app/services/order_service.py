@@ -5,6 +5,7 @@ Business logic for customer order retrieval.
 The order service is responsible for:
     - Retrieving individual orders by their identifiers.
     - Retrieving all orders associated with a customer.
+    - Retrieving the current status of an order.
     - Handling requests for nonexistent orders.
 
 Order data retrieval is delegated to the order repository.
@@ -106,3 +107,38 @@ def get_orders_by_customer(customer_id: str):
         _with_default_status(order)
         for order in load_orders_by_customer(customer_id)
     ]
+
+
+# ============================================================
+# Order Status Retrieval
+# ============================================================
+
+def get_order_status(order_id: str) -> dict:
+    """
+    Retrieve the current status of an order.
+
+    Args:
+        order_id: Unique identifier of the requested order.
+
+    Returns:
+        A dictionary containing the order's "id", its
+        "customer_id", and its current "status".
+
+    Raises:
+        ValueError: If the requested order does not exist.
+
+    The customer identifier is included so the calling layer
+    can verify that the requesting user owns the order. The
+    caller should not return it to the client.
+
+    Orders saved before statuses existed are reported as
+    "placed".
+    """
+
+    order = get_order(order_id)
+
+    return {
+        "id": order["id"],
+        "customer_id": order["customer_id"],
+        "status": order["status"],
+    }

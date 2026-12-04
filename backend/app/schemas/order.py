@@ -7,6 +7,8 @@ This module defines:
     - CustomerSnapshot: Preserves customer information.
     - RestaurantSnapshot: Preserves restaurant information.
     - Order: Represents a recorded customer order.
+    - OrderStatusResponse: The id and status returned by the
+      order status endpoint.
 
 Unlike shopping carts, orders contain recorded prices,
 quantities, and totals rather than dynamically computed
@@ -151,3 +153,20 @@ class Order(BaseModel):
             raise ValueError(f"Unsupported order status: {value}")
 
         return value
+
+
+# ============================================================
+# Order Status Response
+# ============================================================
+
+class OrderStatusResponse(BaseModel):
+    """
+    Represent the response of the order status endpoint.
+
+    Only the order identifier and its current status are
+    returned. Other order details, such as the customer
+    identifier, are intentionally left out.
+    """
+
+    id: str
+    status: str
