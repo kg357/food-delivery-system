@@ -1,0 +1,20 @@
+services:
+  backend:
+    image: gillpreet007/food-delivery-backend:latest
+    environment:
+      DATA_DIR: /data
+      JWT_SECRET: milestone3-demo-secret
+    volumes:
+      # Mount the JSON data folder from the repo
+      - ./backend/data:/data
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    image: gillpreet007/food-delivery-frontend:latest
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
