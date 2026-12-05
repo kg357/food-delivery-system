@@ -6,6 +6,7 @@ These tests confirm that:
     - Every expected status is supported.
     - New orders start as "placed".
     - Status values can be checked with is_valid_status.
+    - Only placed and confirmed orders can be cancelled.
     - Misspelled, differently-cased, or non-string values
       are rejected.
 """
@@ -17,8 +18,10 @@ from app.core.order_status import (
     ALLOWED_TRANSITIONS,
     DEFAULT_STATUS,
     FINAL_STATUSES,
+    CANCELLABLE_STATUSES,
     ORDER_STATUSES,
     allowed_next_statuses,
+    can_cancel,
     can_transition,
     is_valid_status,
 )
@@ -137,3 +140,32 @@ def test_unsupported_values_have_no_transitions():
     assert can_transition("placed", "banana") is False
     assert can_transition(None, "placed") is False
 
+
+def test_only_placed_and_confirmed_orders_are_cancellable():
+    assert set(CANCELLABLE_STATUSES) == {"placed", "confirmed"}
+
+
+@pytest.mark.parametrize("status", ["placed", "confirmed"])
+def test_orders_that_have_not_started_preparing_can_be_cancelled(status):
+    assert can_cancel(status) is True
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["preparing", "ready", "out_for_delivery", "delivered", "cancelled"],
+)
+def test_orders_that_have_started_preparing_cannot_be_cancelled(status):
+    assert can_cancel(status) is False
+
+
+def test_unsupported_values_cannot_be_cancelled():
+    assert can_cancel("banana") is False
+    assert can_cancel("") is False
+    assert can_cancel(None) is False
+
+
+def test_cancellation_rule_matches_the_shared_transitions():
+    for status in ORDER_STATUSES:
+        allowed = ALLOWED_TRANSITIONS[status]
+
+        assert can_cancel(status) is ("cancelled" in allowed)
