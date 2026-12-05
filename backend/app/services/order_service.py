@@ -8,6 +8,8 @@ The order service is responsible for:
     - Retrieving the current status of an order.
     - Retrieving the orders placed with a restaurant.
     - Changing an order's status when the change is allowed.
+    - Cancelling an order on a customer's behalf.
+    - Deciding whether a customer owns an order.
     - Deciding which staff may manage an order.
     - Handling requests for nonexistent orders.
 
@@ -19,7 +21,12 @@ for enforcing the appropriate authorization requirements.
 """
 
 
-from app.core.order_status import DEFAULT_STATUS, can_transition
+from app.core.order_status import (
+    CANCELLED,
+    DEFAULT_STATUS,
+    can_cancel,
+    can_transition,
+)
 from app.core.roles import ADMIN, RESTAURANT_OWNER
 from app.repositories.order_repository import (
     load_order_by_id,
@@ -42,6 +49,19 @@ class InvalidStatusTransitionError(ValueError):
 
     The change may skip a step, go backwards, or try to change
     an order that is already delivered or cancelled.
+    """
+
+    pass
+
+
+class OrderNotCancellableError(InvalidStatusTransitionError):
+    """
+    Indicate that an order is too far along to be cancelled.
+
+    Only orders that have not started being prepared can be
+    cancelled. This is a kind of invalid status change, so code
+    that already handles InvalidStatusTransitionError handles it
+    too, while callers that care can catch it on its own.
     """
 
     pass
@@ -209,6 +229,66 @@ def update_order_status(order_id: str, new_status: str) -> dict:
     updated = save_order_status(order_id, new_status)
 
     return {"id": updated["id"], "status": updated["status"]}
+
+
+# ============================================================
+# Order Cancellation
+# ============================================================
+
+def customer_owns_order(order: dict, user: dict) -> bool:
+    """
+    Return whether a customer placed an order.
+
+    Args:
+        order: The order dictionary.
+        user: The authenticated user's account information.
+
+    Returns:
+        True only if the order belongs to this user. Every
+        other user gets False, so one customer can never act on
+        another customer's order.
+    """
+
+    return order["customer_id"] == user["id"]
+
+
+def cancel_order(order_id: str) -> dict:
+    """
+    Cancel an order and save its new status.
+
+    Args:
+        order_id: Unique identifier of the order to cancel.
+
+    Returns:
+        A dictionary containing the order's "id" and its new
+        "status", which is "cancelled".
+
+    Raises:
+        ValueError: If the order does not exist.
+        OrderNotCancellableError: If the order has already
+            started being prepared, or is delivered or already
+            cancelled.
+
+    Cancelling is a status change, so only the status is
+    modified and the order stays in storage with all of its
+    other details. When the order is not eligible, nothing is
+    saved.
+
+    The caller is responsible for verifying that the requesting
+    user owns the order (see customer_owns_order).
+    """
+
+    order = get_order(order_id)
+    current = order["status"]
+
+    if not can_cancel(current):
+        readable = current.replace("_", " ")
+
+        raise OrderNotCancellableError(
+            f"Order cannot be cancelled because it is {readable}"
+        )
+
+    return update_order_status(order_id, CANCELLED)
 
 
 # ============================================================

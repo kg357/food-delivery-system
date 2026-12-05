@@ -10,6 +10,8 @@ These tests verify:
     - Handling customers without recorded orders.
     - Handling empty order storage.
     - Preservation of persistent order records during retrieval.
+    - Cancelling orders, and which orders can be cancelled.
+    - Cancelled orders staying in the customer's history.
 
 The actual order service and repository implementations
 are used with isolated temporary JSON storage.
@@ -32,6 +34,9 @@ import json
 
 from app.services.order_service import (
     InvalidStatusTransitionError,
+    OrderNotCancellableError,
+    cancel_order,
+    customer_owns_order,
     get_order,
     get_order_status,
     get_orders_by_customer,
@@ -582,3 +587,187 @@ def test_owner_cannot_manage_order_of_missing_restaurant(
 
     assert staff_can_manage_order(order, owner) is False
 
+
+# ============================================================
+# Order Cancellation
+# ============================================================
+
+def make_order(status=None, order_id="order-x", customer_id=CUSTOMER_ID):
+    """
+    Build an order, leaving the status out when none is given.
+    """
+
+    order = {
+        "id": order_id,
+        "customer_id": customer_id,
+        "restaurant_id": 1,
+        "items": [],
+        "subtotal": 0.0,
+        "total": 0.0,
+    }
+
+    if status is not None:
+        order["status"] = status
+
+    return order
+
+
+def test_cancel_order_changes_and_saves_the_status(populated_order_storage):
+    result = cancel_order(ORDER_ID)
+
+    assert result == {"id": ORDER_ID, "status": "cancelled"}
+    assert stored_status(populated_order_storage, ORDER_ID) == "cancelled"
+
+
+def test_cancel_order_changes_nothing_but_the_status(
+    populated_order_storage,
+    order_data,
+):
+    cancel_order(ORDER_ID)
+
+    stored = json.loads(
+        populated_order_storage.read_text(encoding="utf-8")
+    )
+
+    assert stored[0] == {**order_data[0], "status": "cancelled"}
+
+
+@pytest.mark.parametrize("status", ["placed", "confirmed"])
+def test_orders_that_have_not_started_preparing_can_be_cancelled(
+    isolated_order_storage,
+    status,
+):
+    isolated_order_storage.write_text(
+        json.dumps([make_order(status)]),
+        encoding="utf-8",
+    )
+
+    result = cancel_order("order-x")
+
+    assert result["status"] == "cancelled"
+    assert stored_status(isolated_order_storage, "order-x") == "cancelled"
+
+
+def test_order_without_a_status_can_be_cancelled(isolated_order_storage):
+    isolated_order_storage.write_text(
+        json.dumps([make_order()]),
+        encoding="utf-8",
+    )
+
+    assert cancel_order("order-x")["status"] == "cancelled"
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["preparing", "ready", "out_for_delivery", "delivered", "cancelled"],
+)
+def test_orders_that_have_started_preparing_cannot_be_cancelled(
+    isolated_order_storage,
+    status,
+):
+    isolated_order_storage.write_text(
+        json.dumps([make_order(status)]),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(OrderNotCancellableError):
+        cancel_order("order-x")
+
+    assert stored_status(isolated_order_storage, "order-x") == status
+
+
+def test_rejected_cancellation_has_a_clear_message(isolated_order_storage):
+    isolated_order_storage.write_text(
+        json.dumps([make_order("out_for_delivery")]),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(OrderNotCancellableError) as error:
+        cancel_order("order-x")
+
+    assert str(error.value) == (
+        "Order cannot be cancelled because it is out for delivery"
+    )
+
+
+def test_not_cancellable_is_an_invalid_status_change():
+    assert issubclass(OrderNotCancellableError, InvalidStatusTransitionError)
+
+
+def test_cancelling_twice_is_rejected(populated_order_storage):
+    cancel_order(ORDER_ID)
+
+    with pytest.raises(OrderNotCancellableError):
+        cancel_order(ORDER_ID)
+
+
+def test_cancel_order_raises_error_for_missing_order(
+    populated_order_storage,
+):
+    with pytest.raises(ValueError, match="Order not found"):
+        cancel_order(MISSING_ORDER_ID)
+
+
+def test_customer_owns_their_own_order():
+    order = make_order(customer_id=CUSTOMER_ID)
+
+    assert customer_owns_order(order, {"id": CUSTOMER_ID}) is True
+
+
+def test_customer_does_not_own_another_customers_order():
+    order = make_order(customer_id=CUSTOMER_ID)
+
+    assert customer_owns_order(order, {"id": OTHER_CUSTOMER_ID}) is False
+
+
+# ============================================================
+# Cancelled Orders in History
+# ============================================================
+
+def test_cancelled_order_stays_in_the_customers_history(
+    populated_order_storage,
+):
+    before = get_orders_by_customer(CUSTOMER_ID)
+
+    cancel_order(ORDER_ID)
+
+    after = get_orders_by_customer(CUSTOMER_ID)
+
+    assert len(after) == len(before)
+    assert ORDER_ID in [order["id"] for order in after]
+
+
+def test_cancelled_order_keeps_every_other_detail(
+    populated_order_storage,
+    order_data,
+):
+    cancel_order(ORDER_ID)
+
+    cancelled = next(
+        order
+        for order in get_orders_by_customer(CUSTOMER_ID)
+        if order["id"] == ORDER_ID
+    )
+
+    assert cancelled == {**order_data[0], "status": "cancelled"}
+
+
+def test_cancelling_one_order_leaves_the_others_alone(
+    populated_order_storage,
+    order_data,
+):
+    cancel_order(ORDER_ID)
+
+    stored = json.loads(
+        populated_order_storage.read_text(encoding="utf-8")
+    )
+
+    assert len(stored) == len(order_data)
+    assert stored[1:] == order_data[1:]
+
+
+def test_cancelled_order_can_still_be_retrieved(populated_order_storage):
+    cancel_order(ORDER_ID)
+
+    assert get_order(ORDER_ID)["status"] == "cancelled"
+    assert get_order_status(ORDER_ID)["status"] == "cancelled"

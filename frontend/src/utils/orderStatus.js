@@ -67,3 +67,13 @@ export function getNextStatuses(status) {
     return ALLOWED_NEXT_STATUSES[value] || [];
 }
 
+// Return whether a customer can still cancel an order.
+//
+// Only orders that have not started being prepared can be
+// cancelled. This is worked out from ALLOWED_NEXT_STATUSES so it
+// agrees with the backend rules. The backend makes the final
+// decision, so this is only used to decide whether to show the
+// cancel button.
+export function canCancelOrder(status) {
+    return getNextStatuses(status).includes("cancelled");
+}
