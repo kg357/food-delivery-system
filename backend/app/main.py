@@ -10,8 +10,8 @@ This module is responsible for:
 
 The application provides HTTP endpoints for authentication,
 customer account management, restaurant management, menu
-operations, shopping cart management, checkout, and order
-retrieval.
+operations, shopping cart management, checkout, order
+retrieval, delivery management, and reporting.
 
 Run the backend from the backend/ directory using:
 
@@ -39,10 +39,15 @@ from app.api.routes.cart import (
 )
 from app.api.routes.checkout import router as checkout_router
 from app.api.routes.customers import router as customer_router
+from app.api.routes.deliveries import (
+    application_error_response,
+    router as delivery_router,
+)
 from app.api.routes.health import router as health_router
 from app.api.routes.menu import router as menu_router
 from app.api.routes.orders import router as order_router
 from app.api.routes.restaurants import router as restaurant_router
+from app.core.exceptions import ApplicationError
 from app.services.cart_service import CartError
 from app.api.routes import report
 
@@ -105,6 +110,16 @@ app.add_middleware(
 # duplicating exception-handling logic across cart endpoints.
 app.add_exception_handler(CartError, cart_error_response)
 
+# Translate application-level exceptions into appropriate
+# HTTP responses through the shared application handler.
+#
+# Delivery services use these exceptions to communicate
+# business-level failures without depending on FastAPI.
+app.add_exception_handler(
+    ApplicationError,
+    application_error_response,
+)
+
 
 # ============================================================
 # API Router Registration
@@ -128,6 +143,9 @@ app.include_router(menu_router)
 
 # Individual order retrieval and customer order histories.
 app.include_router(order_router)
+
+# Delivery creation, assignment, and status management.
+app.include_router(delivery_router)
 
 # Shopping cart retrieval and item management.
 app.include_router(cart_router)

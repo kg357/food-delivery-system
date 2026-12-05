@@ -57,6 +57,17 @@ from app.repositories.restaurant_repository import (
     load_restaurant_by_id,
 )
 
+from app.services import delivery_service
+
+from app.repositories.order_repository import (
+    load_orders,
+    save_orders,
+)
+
+from app.repositories.restaurant_repository import (
+    load_restaurant_by_id,
+)
+
 
 # ============================================================
 # Sample Order Data
@@ -728,6 +739,174 @@ def populated_delivery_storage(
     )
 
     return deliveries_file
+
+
+
+# ============================================================
+# Isolated Delivery Service
+# ============================================================
+
+@pytest.fixture
+def delivery_service_storage(
+    populated_order_storage,
+    restaurants_file,
+    deliveries_file,
+    monkeypatch,
+):
+    """
+    Configure delivery service operations to use isolated
+    JSON storage.
+
+    Order and restaurant repository references are redirected
+    to temporary storage paths.
+
+    Delivery storage is redirected automatically through
+    the shared deliveries_file fixture.
+
+    This fixture supports both service-level tests and
+    API route tests without duplicating storage configuration.
+    """
+
+    def isolated_load_order(order_id):
+        return load_order_by_id(
+            order_id,
+            path=populated_order_storage,
+        )
+
+    def isolated_load_restaurant(restaurant_id):
+        return load_restaurant_by_id(
+            restaurant_id,
+            path=restaurants_file,
+        )
+
+    monkeypatch.setattr(
+        delivery_service,
+        "load_order_by_id",
+        isolated_load_order,
+    )
+
+    monkeypatch.setattr(
+        delivery_service,
+        "load_restaurant_by_id",
+        isolated_load_restaurant,
+    )
+
+    return populated_order_storage
+
+
+@pytest.fixture
+def set_order_status(delivery_service_storage):
+    """
+    Provide a utility for changing a stored order's status.
+
+    Tests may prepare orders in different lifecycle stages
+    without depending on order management endpoints.
+    """
+
+    def _set(order_id, status):
+        orders = load_orders(
+            path=delivery_service_storage,
+        )
+
+        for order in orders:
+            if order["id"] == order_id:
+                order["status"] = status
+
+                save_orders(
+                    orders,
+                    path=delivery_service_storage,
+                )
+
+                return order
+
+        raise AssertionError("Test order not found")
+
+    return _set
+
+
+# ============================================================
+# Test Driver Accounts
+# ============================================================
+
+@pytest.fixture
+def driver_accounts(add_account):
+    """
+    Provide driver accounts with different eligibility states.
+
+    The collection contains:
+        - Two active drivers.
+        - One inactive driver.
+        - One active customer without the driver role.
+
+    These accounts support initial assignment, reassignment,
+    account eligibility, and authorization tests.
+
+    Accounts are persisted using the shared add_account
+    fixture and isolated customer account storage.
+    """
+
+    return {
+        "active": add_account(
+            account_id="driver-1",
+            role="driver",
+            active=True,
+            name="Driver One",
+        ),
+        "alternative": add_account(
+            account_id="driver-2",
+            role="driver",
+            active=True,
+            name="Driver Two",
+        ),
+        "inactive": add_account(
+            account_id="driver-3",
+            role="driver",
+            active=False,
+            name="Inactive Driver",
+        ),
+        "customer": add_account(
+            account_id="non-driver-1",
+            role="customer",
+            active=True,
+            name="Customer One",
+        ),
+    }
+
+
+# ============================================================
+# Delivery Lifecycle Fixtures
+# ============================================================
+
+@pytest.fixture
+def pending_delivery(
+    set_order_status,
+):
+    """
+    Create a pending delivery for an eligible order.
+
+    The associated order belongs to Restaurant 1 and
+    is placed in the ready status before creation.
+
+    Delivery creation uses the actual service rather
+    than manually constructing a stored delivery record.
+
+    This fixture supports tests for subsequent delivery
+    operations, including driver assignment and status
+    progression.
+    """
+
+    set_order_status("order-1", "ready")
+
+    user = {
+        "id": "admin-1",
+        "role": "admin",
+        "active": True,
+    }
+
+    return delivery_service.create_delivery(
+        order_id="order-1",
+        user=user,
+    )
 
 
 # ============================================================

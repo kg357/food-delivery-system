@@ -20,10 +20,43 @@ files without modifying application data.
 
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
+from threading import RLock
 
 from app.core import config
 from app.core.delivery_status import is_active_status
+from app.core.exceptions import ResourceConflictError
+
+
+# ============================================================
+# Delivery Storage Concurrency
+# ============================================================
+
+# Serialize access to delivery storage within the current
+# application process.
+#
+# A reentrant lock allows repository operations to be called
+# safely within larger locked service operations.
+_delivery_lock = RLock()
+
+
+@contextmanager
+def delivery_transaction():
+    """
+    Protect a sequence of delivery storage operations.
+
+    The lock prevents other threads within the current
+    application process from accessing delivery storage
+    until the protected operation completes.
+
+    This is a synchronization mechanism rather than a
+    database transaction. It does not provide rollback
+    or synchronization between application processes.
+    """
+
+    with _delivery_lock:
+        yield
 
 
 # ============================================================
@@ -44,6 +77,7 @@ def _resolve(path: Path | None) -> Path:
 # Delivery Data Loading and Persistence
 # ============================================================
 
+
 def load_deliveries(
     path: Path | None = None,
 ) -> list[dict]:
@@ -61,11 +95,12 @@ def load_deliveries(
 
     file_path = _resolve(path)
 
-    if not file_path.exists():
-        return []
+    with delivery_transaction():
+        if not file_path.exists():
+            return []
 
-    with file_path.open(encoding="utf-8") as file:
-        return json.load(file)
+        with file_path.open(encoding="utf-8") as file:
+            return json.load(file)
 
 
 def save_deliveries(
@@ -85,13 +120,15 @@ def save_deliveries(
 
     file_path = _resolve(path)
 
-    with file_path.open("w", encoding="utf-8") as file:
-        json.dump(deliveries, file, indent=4)
+    with delivery_transaction():
+        with file_path.open("w", encoding="utf-8") as file:
+            json.dump(deliveries, file, indent=4)
 
 
 # ============================================================
 # Delivery Creation
 # ============================================================
+
 
 def create_delivery(
     delivery: dict,
@@ -109,25 +146,41 @@ def create_delivery(
 
     Raises:
         ValueError: If the delivery identifier already exists.
+        ResourceConflictError: If the associated order
+            already has an active delivery.
 
-    Order eligibility and duplicate active delivery checks
-    are handled by the delivery service.
+    Creation and conflict checks occur within the same
+    locked operation to prevent simultaneous requests
+    from creating conflicting delivery records.
     """
 
-    deliveries = load_deliveries(path)
+    with delivery_transaction():
+        deliveries = load_deliveries(path)
 
-    # Prevent duplicate delivery identifiers.
-    if any(
-        existing["id"] == delivery["id"]
-        for existing in deliveries
-    ):
-        raise ValueError("Delivery ID already exists")
+        # Prevent duplicate delivery identifiers.
+        if any(
+            existing["id"] == delivery["id"]
+            for existing in deliveries
+        ):
+            raise ValueError("Delivery ID already exists")
 
-    deliveries.append(delivery)
+        # An order may have historical delivery records,
+        # but cannot have multiple active deliveries.
+        if is_active_status(delivery["status"]):
+            for existing in deliveries:
+                if (
+                    existing["order_id"] == delivery["order_id"]
+                    and is_active_status(existing["status"])
+                ):
+                    raise ResourceConflictError(
+                        "Order already has an active delivery"
+                    )
 
-    save_deliveries(deliveries, path)
+        deliveries.append(delivery)
 
-    return delivery
+        save_deliveries(deliveries, path)
+
+        return delivery
 
 
 # ============================================================
@@ -242,6 +295,7 @@ def load_deliveries_by_driver(
 # Delivery Updates
 # ============================================================
 
+
 def update_delivery(
     delivery: dict,
     path: Path | None = None,
@@ -260,16 +314,21 @@ def update_delivery(
     The caller must validate status transitions, driver
     assignments, timestamps, and order associations before
     persisting the updated record.
+
+    Loading, modification, and persistence occur within
+    the same locked operation.
     """
 
-    deliveries = load_deliveries(path)
+    with delivery_transaction():
+        deliveries = load_deliveries(path)
 
-    for index, existing in enumerate(deliveries):
-        if existing["id"] == delivery["id"]:
-            deliveries[index] = delivery
+        for index, existing in enumerate(deliveries):
+            if existing["id"] == delivery["id"]:
+                deliveries[index] = delivery
 
-            save_deliveries(deliveries, path)
+                save_deliveries(deliveries, path)
 
-            return delivery
+                return delivery
 
-    return None
+        return None
+

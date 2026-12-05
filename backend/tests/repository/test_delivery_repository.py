@@ -36,6 +36,11 @@ from app.repositories.delivery_repository import (
     update_delivery,
 )
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from app.core.exceptions import ResourceConflictError
+
 
 # ============================================================
 # Delivery Data Loading
@@ -217,6 +222,207 @@ def test_create_delivery_rejects_duplicate_id(
         create_delivery(delivery_data[0])
 
     assert load_deliveries() == delivery_data
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        "pending",
+        "assigned",
+        "out_for_delivery",
+    ],
+)
+def test_create_delivery_rejects_duplicate_active_order(
+    deliveries_file,
+    delivery_data,
+    status,
+):
+    """
+    Verify that the repository prevents multiple active
+    deliveries from being associated with the same order.
+
+    This constraint must be enforced independently of
+    delivery service validation.
+    """
+
+    existing = {
+        **delivery_data[1],
+        "status": status,
+    }
+
+    create_delivery(existing)
+
+    duplicate = {
+        **delivery_data[3],
+        "id": "delivery-5",
+        "order_id": existing["order_id"],
+        "status": "pending",
+    }
+
+    with pytest.raises(
+        ResourceConflictError,
+        match="Order already has an active delivery",
+    ):
+        create_delivery(duplicate)
+
+    assert load_deliveries() == [existing]
+
+
+def test_create_delivery_allows_historical_records(
+    deliveries_file,
+    delivery_data,
+):
+    """
+    Verify that historical terminal deliveries do not
+    violate the active delivery persistence constraint.
+
+    Associated order eligibility is evaluated separately
+    by the delivery service.
+    """
+
+    historical = delivery_data[0]
+
+    create_delivery(historical)
+
+    active = {
+        **delivery_data[3],
+        "id": "delivery-5",
+        "order_id": historical["order_id"],
+    }
+
+    create_delivery(active)
+
+    assert load_deliveries() == [
+        historical,
+        active,
+    ]
+
+
+# ============================================================
+# Concurrent Delivery Creation
+# ============================================================
+
+def test_concurrent_creation_prevents_duplicate_deliveries(
+    deliveries_file,
+    delivery_data,
+):
+    """
+    Verify that simultaneous creation attempts cannot
+    persist multiple active deliveries for the same order.
+
+    A synchronization barrier allows both worker threads
+    to reach the creation operation before either proceeds.
+
+    Exactly one creation attempt must succeed, while the
+    other must encounter a resource conflict.
+    """
+
+    barrier = Barrier(2)
+
+    def attempt_creation(delivery_id):
+        record = {
+            **delivery_data[3],
+            "id": delivery_id,
+            "order_id": "order-1",
+        }
+
+        barrier.wait(timeout=5)
+
+        try:
+            create_delivery(record)
+
+            return "created"
+
+        except ResourceConflictError:
+            return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(
+            attempt_creation,
+            "delivery-5",
+        )
+
+        second = executor.submit(
+            attempt_creation,
+            "delivery-6",
+        )
+
+        results = [
+            first.result(timeout=10),
+            second.result(timeout=10),
+        ]
+
+    assert sorted(results) == [
+        "conflict",
+        "created",
+    ]
+
+    stored = load_deliveries()
+
+    assert len(stored) == 1
+    assert stored[0]["order_id"] == "order-1"
+
+
+def test_concurrent_creation_preserves_unrelated_deliveries(
+    deliveries_file,
+    delivery_data,
+):
+    """
+    Verify that simultaneous creation requests for
+    different orders do not overwrite one another.
+
+    Both delivery records must be persisted successfully.
+    """
+
+    barrier = Barrier(2)
+
+    def attempt_creation(identifier, order_id):
+        record = {
+            **delivery_data[3],
+            "id": identifier,
+            "order_id": order_id,
+        }
+
+        barrier.wait(timeout=5)
+
+        return create_delivery(record)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(
+            attempt_creation,
+            "delivery-5",
+            "order-1",
+        )
+
+        second = executor.submit(
+            attempt_creation,
+            "delivery-6",
+            "order-2",
+        )
+
+        first.result(timeout=10)
+        second.result(timeout=10)
+
+    stored = load_deliveries()
+
+    assert len(stored) == 2
+
+    assert {
+        delivery["id"]
+        for delivery in stored
+    } == {
+        "delivery-5",
+        "delivery-6",
+    }
+
+    assert {
+        delivery["order_id"]
+        for delivery in stored
+    } == {
+        "order-1",
+        "order-2",
+    }
+
 
 
 # ============================================================
