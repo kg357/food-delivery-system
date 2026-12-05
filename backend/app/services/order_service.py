@@ -8,6 +8,7 @@ The order service is responsible for:
     - Retrieving the current status of an order.
     - Retrieving the orders placed with a restaurant.
     - Changing an order's status when the change is allowed.
+    - Cancelling an order on a customer's behalf.
     - Deciding which staff may manage an order.
     - Handling requests for nonexistent orders.
 
@@ -19,7 +20,11 @@ for enforcing the appropriate authorization requirements.
 """
 
 
-from app.core.order_status import DEFAULT_STATUS, can_transition
+from app.core.order_status import (
+    CANCELLED,
+    DEFAULT_STATUS,
+    can_transition,
+)
 from app.core.roles import ADMIN, RESTAURANT_OWNER
 from app.repositories.order_repository import (
     load_order_by_id,
@@ -209,6 +214,37 @@ def update_order_status(order_id: str, new_status: str) -> dict:
     updated = save_order_status(order_id, new_status)
 
     return {"id": updated["id"], "status": updated["status"]}
+
+
+# ============================================================
+# Order Cancellation
+# ============================================================
+
+def cancel_order(order_id: str) -> dict:
+    """
+    Cancel an order and save its new status.
+
+    Args:
+        order_id: Unique identifier of the order to cancel.
+
+    Returns:
+        A dictionary containing the order's "id" and its new
+        "status", which is "cancelled".
+
+    Raises:
+        ValueError: If the order does not exist.
+        InvalidStatusTransitionError: If the order can no
+            longer be cancelled.
+
+    Cancelling is a status change, so it follows the same rules
+    as every other change and only the status is modified. The
+    order stays in storage with all of its other details.
+
+    The caller is responsible for verifying that the requesting
+    user owns the order.
+    """
+
+    return update_order_status(order_id, CANCELLED)
 
 
 # ============================================================
