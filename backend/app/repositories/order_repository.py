@@ -7,6 +7,8 @@ The order repository is responsible for:
     - Persisting newly created orders.
     - Retrieving individual orders by their identifiers.
     - Retrieving all orders associated with a customer.
+    - Retrieving all orders associated with a restaurant.
+    - Updating the status of a stored order.
 
 Orders are associated with customers and restaurants through
 their customer_id and restaurant_id fields.
@@ -175,3 +177,75 @@ def load_orders_by_customer(
         for order in orders
         if order["customer_id"] == customer_id
     ]
+
+
+# ============================================================
+# Restaurant Order Retrieval
+# ============================================================
+
+def load_orders_by_restaurant(
+    restaurant_id: int,
+    path: Path = ORDERS_FILE,
+):
+    """
+    Retrieve all orders associated with a specific restaurant.
+
+    Args:
+        restaurant_id: Identifier of the restaurant.
+        path: Location of the orders JSON file.
+
+    Returns:
+        A list of order dictionaries for the restaurant.
+
+        An empty list if no matching orders exist.
+
+    The caller is responsible for verifying that the
+    requesting user is authorized to access these records.
+    """
+
+    orders = load_orders(path)
+
+    return [
+        order
+        for order in orders
+        if order["restaurant_id"] == restaurant_id
+    ]
+
+
+# ============================================================
+# Order Status Updates
+# ============================================================
+
+def update_order_status(
+    order_id: str,
+    status: str,
+    path: Path = ORDERS_FILE,
+):
+    """
+    Change the status of a stored order.
+
+    Args:
+        order_id: Unique identifier of the order to update.
+        status: The new status to store.
+        path: Location of the orders JSON file.
+
+    Returns:
+        The updated order dictionary.
+        None if no matching order exists.
+
+    Only the status field is modified. The repository does
+    not check whether the change is allowed, which is the
+    responsibility of the calling layer.
+    """
+
+    orders = load_orders(path)
+
+    for order in orders:
+        if order["id"] == order_id:
+            order["status"] = status
+            save_orders(orders, path)
+
+            return order
+
+    return None
+

@@ -33,3 +33,37 @@ export function formatOrderStatus(status) {
 
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+// The statuses an order may move to next.
+//
+// This mirrors ALLOWED_TRANSITIONS in
+// backend/app/core/order_status.py. The backend makes the
+// final decision, so this is only used to decide which
+// buttons to show.
+export const ALLOWED_NEXT_STATUSES = {
+    placed: ["confirmed", "cancelled"],
+    confirmed: ["preparing", "cancelled"],
+    preparing: ["ready"],
+    ready: ["out_for_delivery"],
+    out_for_delivery: ["delivered"],
+    delivered: [],
+    cancelled: [],
+};
+
+// Button text for moving an order to each status.
+export const STATUS_ACTION_LABELS = {
+    confirmed: "Confirm order",
+    preparing: "Start preparing",
+    ready: "Mark ready",
+    out_for_delivery: "Out for delivery",
+    delivered: "Mark delivered",
+    cancelled: "Cancel order",
+};
+
+// Return the statuses an order can move to from its status.
+export function getNextStatuses(status) {
+    const value = status || DEFAULT_ORDER_STATUS;
+
+    return ALLOWED_NEXT_STATUSES[value] || [];
+}
+

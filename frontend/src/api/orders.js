@@ -3,13 +3,26 @@ import { getSession } from "../auth/session";
 
 const API_BASE = "http://localhost:8000";
 
+// Roles allowed to use each group of order endpoints.
+const CUSTOMER_ROLES = ["customer"];
+const STAFF_ROLES = ["restaurant_owner", "admin"];
+
 // Make an authenticated request to an order endpoint.
-async function orderRequest(path, options = {}) {
+//
+// Customer endpoints are the default. Staff endpoints pass
+// STAFF_ROLES so restaurant owners and admins can use them.
+async function orderRequest(
+    path,
+    options = {},
+    allowedRoles = CUSTOMER_ROLES
+) {
     const session = getSession();
 
-    if (!session || session.role !== "customer") {
+    if (!session || !allowedRoles.includes(session.role)) {
         throw new Error(
-            "You must be signed in as a customer."
+            allowedRoles === STAFF_ROLES
+                ? "You must be signed in as a restaurant owner or admin."
+                : "You must be signed in as a customer."
         );
     }
 
@@ -85,3 +98,33 @@ export async function getOrderHistory() {
         `/customers/${encodeURIComponent(session.id)}/orders`
     );
 }
+
+// Retrieve the orders placed with a restaurant.
+//
+// Only the restaurant's owner or an admin may do this.
+export async function getRestaurantOrders(restaurantId) {
+    return orderRequest(
+        `/restaurants/${encodeURIComponent(restaurantId)}/orders`,
+        {},
+        STAFF_ROLES
+    );
+}
+
+// Change an order's status.
+//
+// The backend decides whether the change is allowed and
+// returns an error message if it is not.
+export async function updateOrderStatus(orderId, status) {
+    return orderRequest(
+        `/orders/${encodeURIComponent(orderId)}/status`,
+        {
+            method: "PATCH",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ status }),
+        },
+        STAFF_ROLES
+    );
+}
+

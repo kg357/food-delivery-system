@@ -27,12 +27,22 @@ Order creation is handled separately by the checkout routes.
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.dependencies import CUSTOMER, require_role
-from app.schemas.order import OrderStatusResponse
+from app.api.dependencies import (
+    ADMIN,
+    CUSTOMER,
+    RESTAURANT_OWNER,
+    require_role,
+)
+from app.schemas.order import OrderStatusResponse, OrderStatusUpdate
 from app.services.order_service import (
+    InvalidStatusTransitionError,
+    can_view_restaurant_orders,
     get_order,
     get_order_status,
     get_orders_by_customer,
+    get_orders_by_restaurant,
+    staff_can_manage_order,
+    update_order_status,
 )
 
 
@@ -149,6 +159,123 @@ def order_status(
         )
 
     return {"id": order["id"], "status": order["status"]}
+
+
+# ============================================================
+# Order Status Updates
+# ============================================================
+
+@router.patch(
+    "/orders/{order_id}/status",
+    response_model=OrderStatusResponse,
+)
+def change_order_status(
+    order_id: str,
+    update: OrderStatusUpdate,
+    user: dict = Depends(  # noqa: B008
+        require_role(RESTAURANT_OWNER, ADMIN)
+    ),
+):
+    """
+    Change the status of an order.
+
+    Args:
+        order_id: Unique identifier of the order to update.
+        update: The requested new status.
+        user: Authenticated staff member's account information.
+
+    Returns:
+        The order's identifier and its new status.
+
+    HTTP Responses:
+        200: The status was changed.
+        401: Authentication credentials are missing or invalid.
+        403: The user is not a restaurant owner or admin, or is
+            an owner of a different restaurant than the order's.
+        404: The requested order does not exist.
+        409: The order cannot move to the requested status from
+            its current one (a skipped step, a step backwards,
+            or an order that is already delivered or cancelled).
+        422: The requested status is not a supported status.
+
+    Only an admin, or the owner of the restaurant the order
+    was placed with, may change its status.
+    """
+
+    try:
+        order = get_order(order_id)
+
+        if not staff_can_manage_order(order, user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to update this order.",
+            )
+
+        return update_order_status(order_id, update.status)
+
+    # This must come before the ValueError handler because an
+    # invalid transition is also a kind of ValueError.
+    except InvalidStatusTransitionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+
+# ============================================================
+# Restaurant Order Retrieval (Staff)
+# ============================================================
+
+@router.get("/restaurants/{restaurant_id}/orders")
+def restaurant_orders(
+    restaurant_id: int,
+    user: dict = Depends(  # noqa: B008
+        require_role(RESTAURANT_OWNER, ADMIN)
+    ),
+):
+    """
+    Retrieve the orders placed with a restaurant.
+
+    Args:
+        restaurant_id: Identifier of the restaurant.
+        user: Authenticated staff member's account information.
+
+    Returns:
+        A list of the restaurant's orders, each with a status.
+        An empty list if the restaurant has no orders.
+
+    HTTP Responses:
+        200: The orders were retrieved.
+        401: Authentication credentials are missing or invalid.
+        403: The user is a customer, or an owner of a different
+            restaurant.
+        404: The restaurant does not exist.
+
+    Only an admin, or the restaurant's own owner, may view
+    its orders.
+    """
+
+    allowed = can_view_restaurant_orders(restaurant_id, user)
+
+    if allowed is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Restaurant not found",
+        )
+
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to view these orders.",
+        )
+
+    return get_orders_by_restaurant(restaurant_id)
 
 
 # ============================================================

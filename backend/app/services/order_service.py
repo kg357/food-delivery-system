@@ -6,6 +6,9 @@ The order service is responsible for:
     - Retrieving individual orders by their identifiers.
     - Retrieving all orders associated with a customer.
     - Retrieving the current status of an order.
+    - Retrieving the orders placed with a restaurant.
+    - Changing an order's status when the change is allowed.
+    - Deciding which staff may manage an order.
     - Handling requests for nonexistent orders.
 
 Order data retrieval is delegated to the order repository.
@@ -16,11 +19,32 @@ for enforcing the appropriate authorization requirements.
 """
 
 
-from app.core.order_status import DEFAULT_STATUS
+from app.core.order_status import DEFAULT_STATUS, can_transition
+from app.core.roles import ADMIN, RESTAURANT_OWNER
 from app.repositories.order_repository import (
     load_order_by_id,
     load_orders_by_customer,
+    load_orders_by_restaurant,
+    update_order_status as save_order_status,
 )
+from app.repositories.restaurant_repository import (
+    load_restaurant_by_id,
+)
+
+
+# ============================================================
+# Order Service Exceptions
+# ============================================================
+
+class InvalidStatusTransitionError(ValueError):
+    """
+    Indicate that an order cannot move to the requested status.
+
+    The change may skip a step, go backwards, or try to change
+    an order that is already delivered or cancelled.
+    """
+
+    pass
 
 
 # ============================================================
@@ -142,3 +166,136 @@ def get_order_status(order_id: str) -> dict:
         "customer_id": order["customer_id"],
         "status": order["status"],
     }
+
+
+# ============================================================
+# Order Status Updates
+# ============================================================
+
+def update_order_status(order_id: str, new_status: str) -> dict:
+    """
+    Change an order's status if the change is allowed.
+
+    Args:
+        order_id: Unique identifier of the order to update.
+        new_status: The status the order should move to.
+
+    Returns:
+        A dictionary containing the order's "id" and its
+        new "status".
+
+    Raises:
+        ValueError: If the order does not exist.
+        InvalidStatusTransitionError: If the order cannot move
+            from its current status to the requested one.
+
+    The allowed changes are defined in app.core.order_status.
+    When a change is rejected nothing is saved. Only the
+    status of the order is modified.
+
+    The caller is responsible for verifying that the
+    requesting user is authorized to update the order.
+    """
+
+    order = get_order(order_id)
+    current = order["status"]
+
+    if not can_transition(current, new_status):
+        raise InvalidStatusTransitionError(
+            f"Cannot change an order from {current} "
+            f"to {new_status}"
+        )
+
+    updated = save_order_status(order_id, new_status)
+
+    return {"id": updated["id"], "status": updated["status"]}
+
+
+# ============================================================
+# Staff Access to Orders
+# ============================================================
+
+def staff_can_manage_order(order: dict, user: dict) -> bool:
+    """
+    Return whether a staff member may manage an order.
+
+    Args:
+        order: The order dictionary.
+        user: The authenticated user's account information.
+
+    Returns:
+        True for an admin, and for the restaurant owner whose
+        restaurant the order was placed with. False for every
+        other user, including owners of other restaurants and
+        orders whose restaurant no longer exists.
+    """
+
+    if user["role"] == ADMIN:
+        return True
+
+    if user["role"] != RESTAURANT_OWNER:
+        return False
+
+    restaurant = load_restaurant_by_id(order["restaurant_id"])
+
+    return (
+        restaurant is not None
+        and restaurant["owner_id"] == user["id"]
+    )
+
+
+# ============================================================
+# Restaurant Order Retrieval
+# ============================================================
+
+def get_orders_by_restaurant(restaurant_id: int) -> list:
+    """
+    Retrieve all orders placed with a restaurant.
+
+    Args:
+        restaurant_id: Identifier of the restaurant.
+
+    Returns:
+        A list of order dictionaries for the restaurant, each
+        with a status. An empty list if there are none.
+
+    The caller is responsible for verifying that the requesting
+    user may see this restaurant's orders.
+    """
+
+    return [
+        _with_default_status(order)
+        for order in load_orders_by_restaurant(restaurant_id)
+    ]
+
+
+def can_view_restaurant_orders(
+    restaurant_id: int,
+    user: dict,
+) -> bool | None:
+    """
+    Decide whether a staff member may see a restaurant's orders.
+
+    Args:
+        restaurant_id: Identifier of the restaurant.
+        user: The authenticated user's account information.
+
+    Returns:
+        None if the restaurant does not exist. Otherwise True
+        for an admin or the restaurant's owner, and False for
+        everyone else.
+    """
+
+    restaurant = load_restaurant_by_id(restaurant_id)
+
+    if restaurant is None:
+        return None
+
+    if user["role"] == ADMIN:
+        return True
+
+    return (
+        user["role"] == RESTAURANT_OWNER
+        and restaurant["owner_id"] == user["id"]
+    )
+
