@@ -80,6 +80,10 @@ getRestaurants()
             <Link to={`/owner/restaurants/${restaurant.id}`}>
               Manage Restaurant →
             </Link>
+
+            <Link to={`/owner/restaurants/${restaurant.id}/orders`}>
+              View Orders →
+            </Link>
           </article>
         ))}
       </div>
