@@ -7,6 +7,7 @@ The order service is responsible for:
     - Retrieving all orders associated with a customer.
     - Retrieving the current status of an order.
     - Changing an order's status when the change is allowed.
+    - Deciding which staff may manage an order.
     - Handling requests for nonexistent orders.
 
 Order data retrieval is delegated to the order repository.
@@ -18,10 +19,14 @@ for enforcing the appropriate authorization requirements.
 
 
 from app.core.order_status import DEFAULT_STATUS, can_transition
+from app.core.roles import ADMIN, RESTAURANT_OWNER
 from app.repositories.order_repository import (
     load_order_by_id,
     load_orders_by_customer,
     update_order_status as save_order_status,
+)
+from app.repositories.restaurant_repository import (
+    load_restaurant_by_id,
 )
 
 
@@ -202,4 +207,37 @@ def update_order_status(order_id: str, new_status: str) -> dict:
     updated = save_order_status(order_id, new_status)
 
     return {"id": updated["id"], "status": updated["status"]}
+
+
+# ============================================================
+# Staff Access to Orders
+# ============================================================
+
+def staff_can_manage_order(order: dict, user: dict) -> bool:
+    """
+    Return whether a staff member may manage an order.
+
+    Args:
+        order: The order dictionary.
+        user: The authenticated user's account information.
+
+    Returns:
+        True for an admin, and for the restaurant owner whose
+        restaurant the order was placed with. False for every
+        other user, including owners of other restaurants and
+        orders whose restaurant no longer exists.
+    """
+
+    if user["role"] == ADMIN:
+        return True
+
+    if user["role"] != RESTAURANT_OWNER:
+        return False
+
+    restaurant = load_restaurant_by_id(order["restaurant_id"])
+
+    return (
+        restaurant is not None
+        and restaurant["owner_id"] == user["id"]
+    )
 

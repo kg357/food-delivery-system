@@ -38,6 +38,7 @@ from app.services.order_service import (
     get_order,
     get_order_status,
     get_orders_by_customer,
+    staff_can_manage_order,
     update_order_status,
 )
 
@@ -186,12 +187,24 @@ def change_order_status(
     HTTP Responses:
         200: The status was changed.
         401: Authentication credentials are missing or invalid.
-        403: The user is not a restaurant owner or admin.
+        403: The user is not a restaurant owner or admin, or is
+            an owner of a different restaurant than the order's.
         404: The requested order does not exist.
         422: The requested status is not a supported status.
+
+    Only an admin, or the owner of the restaurant the order
+    was placed with, may change its status.
     """
 
     try:
+        order = get_order(order_id)
+
+        if not staff_can_manage_order(order, user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to update this order.",
+            )
+
         return update_order_status(order_id, update.status)
 
     except ValueError as error:
