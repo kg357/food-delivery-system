@@ -11,11 +11,24 @@ These tests verify:
     - Order eligibility validation.
     - Duplicate active delivery prevention.
     - Request body validation.
+    - Individual delivery retrieval.
+    - Order-specific delivery retrieval.
+    - Customer and restaurant ownership restrictions.
+    - Historical delivery retrieval.
+    - Delivery retrieval authentication.
+    - Delivery status update requests.
+    - Delivery lifecycle progression.
+    - Order status synchronization.
+    - Driver availability conflict responses.
+    - Status update request validation.
+    - Status update authentication and authorization.
 
 Tests exercise FastAPI routes, authentication dependencies,
 delivery services, and repositories using isolated storage.
 """
 
+
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -25,10 +38,10 @@ from app.repositories.delivery_repository import (
     save_deliveries,
 )
 
-
-# ============================================================
-# Isolated Delivery API Storage
-# ============================================================
+from app.repositories.order_repository import (
+    load_order_by_id,
+    load_orders,
+)
 
 
 # ============================================================
@@ -82,6 +95,56 @@ def assignment_api(
         pending_delivery,
         driver_accounts,
     )
+
+
+@pytest.fixture
+def retrieval_api(
+    authenticated_api_client,
+    retrieval_storage,
+):
+    """
+    Provide an authenticated API testing environment
+    containing existing orders and delivery records.
+
+    Unlike the delivery creation fixture, this fixture
+    does not modify order eligibility statuses.
+
+    Delivery retrieval remains available regardless
+    of the associated order's current lifecycle status.
+    """
+
+    return authenticated_api_client
+
+
+
+# ============================================================
+# Delivery Progression Fixtures
+# ============================================================
+
+@pytest.fixture
+def progression_api(
+    authenticated_api_client,
+    assigned_delivery,
+):
+    """
+    Provide an authenticated API testing environment
+    containing an assigned delivery and ready order.
+    """
+
+    return authenticated_api_client, assigned_delivery
+
+
+@pytest.fixture
+def dispatched_api(
+    authenticated_api_client,
+    dispatched_delivery,
+):
+    """
+    Provide an authenticated API testing environment
+    containing a dispatched delivery and order.
+    """
+
+    return authenticated_api_client, dispatched_delivery
 
 
 # ============================================================
@@ -1393,3 +1456,1414 @@ def test_driver_cannot_retrieve_eligible_drivers(
     )
 
     assert response.status_code == 403
+
+
+# ============================================================
+# Individual Delivery Retrieval
+# ============================================================
+
+def test_admin_can_retrieve_delivery(
+    retrieval_api,
+    delivery_data,
+    admin_headers,
+):
+    """
+    Verify that administrators can retrieve an
+    individual delivery through the delivery API.
+    """
+
+    expected = delivery_data[1]
+
+    response = retrieval_api.get(
+        f"/deliveries/{expected['id']}",
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["id"] == expected["id"]
+    assert body["order_id"] == expected["order_id"]
+    assert body["driver_id"] == expected["driver_id"]
+    assert body["status"] == expected["status"]
+
+
+def test_customer_can_retrieve_own_delivery(
+    retrieval_api,
+    delivery_data,
+    customer_headers,
+):
+    """
+    Verify that customers can retrieve delivery
+    information for their own orders.
+    """
+
+    expected = delivery_data[1]
+
+    response = retrieval_api.get(
+        f"/deliveries/{expected['id']}",
+        headers=customer_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == expected["id"]
+
+
+def test_owner_can_retrieve_restaurant_delivery(
+    retrieval_api,
+    delivery_data,
+    owner_headers,
+):
+    """
+    Verify that restaurant owners may retrieve
+    deliveries associated with their restaurants.
+    """
+
+    expected = delivery_data[1]
+
+    response = retrieval_api.get(
+        f"/deliveries/{expected['id']}",
+        headers=owner_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == expected["id"]
+
+
+def test_delivery_retrieval_response_fields(
+    retrieval_api,
+    delivery_data,
+    customer_headers,
+):
+    """
+    Verify that individual delivery responses expose
+    only the supported public delivery fields.
+    """
+
+    response = retrieval_api.get(
+        f"/deliveries/{delivery_data[1]['id']}",
+        headers=customer_headers,
+    )
+
+    assert response.status_code == 200
+
+    assert set(response.json()) == {
+        "id",
+        "order_id",
+        "driver_id",
+        "status",
+        "created_at",
+        "updated_at",
+        "delivered_at",
+    }
+
+
+def test_delivery_retrieval_not_found(
+    retrieval_api,
+    admin_headers,
+):
+    """
+    Verify that retrieving a nonexistent delivery
+    produces an HTTP 404 response.
+    """
+
+    response = retrieval_api.get(
+        "/deliveries/missing-delivery",
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"] == (
+        "Delivery not found"
+    )
+
+
+# ============================================================
+# Individual Delivery Ownership
+# ============================================================
+
+def test_customer_cannot_retrieve_other_customer_delivery(
+    retrieval_api,
+    delivery_data,
+    customer_headers,
+):
+    """
+    Verify that customers cannot access deliveries
+    associated with another customer's order.
+    """
+
+    response = retrieval_api.get(
+        f"/deliveries/{delivery_data[2]['id']}",
+        headers=customer_headers,
+    )
+
+    assert response.status_code == 403
+
+
+def test_owner_cannot_retrieve_other_restaurant_delivery(
+    retrieval_api,
+    delivery_data,
+    owner_headers,
+):
+    """
+    Verify that restaurant owners cannot retrieve
+    deliveries associated with another restaurant.
+    """
+
+    response = retrieval_api.get(
+        f"/deliveries/{delivery_data[2]['id']}",
+        headers=owner_headers,
+    )
+
+    assert response.status_code == 403
+
+
+# ============================================================
+# Order Delivery Retrieval
+# ============================================================
+
+def test_admin_can_retrieve_order_deliveries(
+    retrieval_api,
+    admin_headers,
+):
+    """
+    Verify that administrators may retrieve an
+    order's associated delivery collection.
+    """
+
+    response = retrieval_api.get(
+        "/orders/order-1/deliveries",
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert len(body) == 2
+
+    assert all(
+        delivery["order_id"] == "order-1"
+        for delivery in body
+    )
+
+
+def test_customer_can_retrieve_own_order_deliveries(
+    retrieval_api,
+    customer_headers,
+):
+    """
+    Verify that customers may retrieve delivery
+    information for orders that they own.
+    """
+
+    response = retrieval_api.get(
+        "/orders/order-1/deliveries",
+        headers=customer_headers,
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+
+
+def test_owner_can_retrieve_restaurant_order_deliveries(
+    retrieval_api,
+    owner_headers,
+):
+    """
+    Verify that restaurant owners may retrieve delivery
+    collections for orders belonging to their restaurant.
+    """
+
+    response = retrieval_api.get(
+        "/orders/order-1/deliveries",
+        headers=owner_headers,
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+
+
+def test_order_delivery_retrieval_includes_history(
+    retrieval_api,
+    customer_headers,
+):
+    """
+    Verify that order delivery responses contain
+    both active and historical delivery records.
+    """
+
+    response = retrieval_api.get(
+        "/orders/order-1/deliveries",
+        headers=customer_headers,
+    )
+
+    assert response.status_code == 200
+
+    assert {
+        delivery["status"]
+        for delivery in response.json()
+    } == {
+        "cancelled",
+        "assigned",
+    }
+
+
+def test_order_without_deliveries_returns_empty_collection(
+    delivery_api,
+    customer_headers,
+):
+    """
+    Verify that an existing accessible order without
+    deliveries returns HTTP 200 with an empty list.
+    """
+
+    response = delivery_api.get(
+        "/orders/order-1/deliveries",
+        headers=customer_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_order_delivery_retrieval_order_not_found(
+    retrieval_api,
+    admin_headers,
+):
+    """
+    Verify that a nonexistent order returns HTTP 404
+    rather than an empty delivery collection.
+    """
+
+    response = retrieval_api.get(
+        "/orders/missing-order/deliveries",
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"] == (
+        "Order not found"
+    )
+
+
+def test_order_delivery_retrieval_sorted_newest_first(
+    retrieval_api,
+    delivery_data,
+    admin_headers,
+):
+    """
+    Verify that delivery collections are returned
+    chronologically from newest to oldest.
+    """
+
+    older = {
+        **delivery_data[0],
+        "created_at": "2026-01-01T10:00:00Z",
+        "updated_at": "2026-01-01T10:30:00Z",
+    }
+
+    newer = {
+        **delivery_data[1],
+        "created_at": "2026-01-02T10:00:00Z",
+        "updated_at": "2026-01-02T10:30:00Z",
+    }
+
+    save_deliveries([
+        older,
+        newer,
+    ])
+
+    response = retrieval_api.get(
+        "/orders/order-1/deliveries",
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200
+
+    assert [
+        delivery["id"]
+        for delivery in response.json()
+    ] == [
+        newer["id"],
+        older["id"],
+    ]
+
+
+# ============================================================
+# Order Delivery Ownership
+# ============================================================
+
+def test_customer_cannot_retrieve_other_order_deliveries(
+    retrieval_api,
+    customer_headers,
+):
+    """
+    Verify that customers cannot retrieve delivery
+    collections associated with another customer's order.
+    """
+
+    response = retrieval_api.get(
+        "/orders/order-2/deliveries",
+        headers=customer_headers,
+    )
+
+    assert response.status_code == 403
+
+
+def test_owner_cannot_retrieve_other_order_deliveries(
+    retrieval_api,
+    owner_headers,
+):
+    """
+    Verify that restaurant owners cannot retrieve
+    delivery collections for unrelated restaurants.
+    """
+
+    response = retrieval_api.get(
+        "/orders/order-2/deliveries",
+        headers=owner_headers,
+    )
+
+    assert response.status_code == 403
+
+
+# ============================================================
+# Delivery Retrieval Authentication
+# ============================================================
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/deliveries/delivery-2",
+        "/orders/order-1/deliveries",
+    ],
+)
+def test_delivery_retrieval_requires_authentication(
+    retrieval_api,
+    endpoint,
+):
+    """
+    Verify that all delivery retrieval endpoints
+    require authentication.
+    """
+
+    response = retrieval_api.get(endpoint)
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/deliveries/delivery-2",
+        "/orders/order-1/deliveries",
+    ],
+)
+def test_delivery_retrieval_rejects_invalid_token(
+    retrieval_api,
+    endpoint,
+):
+    """
+    Verify that invalid bearer tokens cannot be used
+    to retrieve delivery information.
+    """
+
+    response = retrieval_api.get(
+        endpoint,
+        headers={
+            "Authorization": "Bearer invalid-token",
+        },
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/deliveries/delivery-2",
+        "/orders/order-1/deliveries",
+    ],
+)
+def test_delivery_retrieval_rejects_nonexistent_account(
+    retrieval_api,
+    auth_headers,
+    endpoint,
+):
+    """
+    Verify that signed tokens associated with nonexistent
+    accounts cannot access delivery information.
+    """
+
+    response = retrieval_api.get(
+        endpoint,
+        headers=auth_headers(
+            "missing-account",
+            role="customer",
+        ),
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/deliveries/delivery-2",
+        "/orders/order-1/deliveries",
+    ],
+)
+@pytest.mark.parametrize(
+    "role",
+    [
+        "customer",
+        "restaurant_owner",
+        "admin",
+    ],
+)
+def test_delivery_retrieval_rejects_inactive_account(
+    retrieval_api,
+    add_account,
+    auth_headers,
+    endpoint,
+    role,
+):
+    """
+    Verify that inactive accounts cannot access either
+    delivery retrieval endpoint.
+    """
+
+    account = add_account(
+        account_id="inactive-account",
+        role=role,
+        active=False,
+    )
+
+    response = retrieval_api.get(
+        endpoint,
+        headers=auth_headers(
+            account["id"],
+            role=role,
+        ),
+    )
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/deliveries/delivery-2",
+        "/orders/order-1/deliveries",
+    ],
+)
+def test_driver_cannot_access_delivery_retrieval(
+    retrieval_api,
+    driver_accounts,
+    auth_headers,
+    endpoint,
+):
+    """
+    Verify that drivers cannot access customer and
+    staff delivery retrieval endpoints.
+
+    Driver-facing retrieval functionality is outside
+    the currently supported authorization requirements.
+    """
+
+    response = retrieval_api.get(
+        endpoint,
+        headers=auth_headers(
+            driver_accounts["active"]["id"],
+            role="driver",
+        ),
+    )
+
+    assert response.status_code == 403
+
+
+# ============================================================
+# Delivery Retrieval Persistence
+# ============================================================
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/deliveries/delivery-2",
+        "/orders/order-1/deliveries",
+    ],
+)
+def test_delivery_retrieval_preserves_persistent_records(
+    retrieval_api,
+    admin_headers,
+    endpoint,
+):
+    """
+    Verify that neither delivery retrieval endpoint
+    modifies persistent delivery records.
+    """
+
+    before = load_deliveries()
+
+    response = retrieval_api.get(
+        endpoint,
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200
+    assert load_deliveries() == before
+
+
+# ============================================================
+# Delivery Status Update Requests
+# ============================================================
+
+def test_dispatch_delivery_endpoint(
+    progression_api,
+    delivery_service_storage,
+    admin_headers,
+):
+    """
+    Verify that administrators can dispatch an
+    assigned delivery through the status update API.
+    """
+
+    client, delivery = progression_api
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "out_for_delivery",
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["id"] == delivery["id"]
+    assert body["status"] == "out_for_delivery"
+    assert body["driver_id"] == delivery["driver_id"]
+    assert body["delivered_at"] is None
+
+    stored = load_delivery_by_id(
+        delivery["id"]
+    )
+
+    assert stored["status"] == "out_for_delivery"
+
+    order = load_order_by_id(
+        delivery["order_id"],
+        path=delivery_service_storage,
+    )
+
+    assert order["status"] == "out_for_delivery"
+
+
+def test_complete_delivery_endpoint(
+    dispatched_api,
+    delivery_service_storage,
+    admin_headers,
+):
+    """
+    Verify that authorized delivery completion
+    synchronizes the associated order status.
+    """
+
+    client, delivery = dispatched_api
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "delivered",
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200
+
+    body = response.json()
+
+    assert body["status"] == "delivered"
+    assert body["delivered_at"] is not None
+
+    delivered_at = datetime.fromisoformat(
+        body["delivered_at"].replace("Z", "+00:00")
+    )
+
+    assert delivered_at.utcoffset() == timedelta(0)
+
+    assert body["delivered_at"] == body["updated_at"]
+
+    assert load_delivery_by_id(
+        delivery["id"]
+    )["status"] == "delivered"
+
+    order = load_order_by_id(
+        delivery["order_id"],
+        path=delivery_service_storage,
+    )
+
+    assert order["status"] == "delivered"
+
+
+def test_cancel_delivery_endpoint(
+    progression_api,
+    delivery_service_storage,
+    admin_headers,
+):
+    """
+    Verify that cancelling a delivery does not
+    modify the associated order.
+    """
+
+    client, delivery = progression_api
+
+    before_orders = load_orders(
+        path=delivery_service_storage,
+    )
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "cancelled",
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+
+    assert load_delivery_by_id(
+        delivery["id"]
+    )["status"] == "cancelled"
+
+    assert load_orders(
+        path=delivery_service_storage,
+    ) == before_orders
+
+
+def test_owner_can_update_delivery_status(
+    progression_api,
+    owner_headers,
+):
+    """
+    Verify that restaurant owners may update
+    deliveries belonging to their restaurants.
+    """
+
+    client, delivery = progression_api
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "out_for_delivery",
+        },
+        headers=owner_headers,
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["status"] == (
+        "out_for_delivery"
+    )
+
+
+# ============================================================
+# Delivery Status Request Validation
+# ============================================================
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"status": None},
+        {"status": ""},
+        {"status": "unknown"},
+        {"status": "OUT_FOR_DELIVERY"},
+        {"status": 123},
+        {
+            "status": "out_for_delivery",
+            "driver_id": "replacement-driver",
+        },
+        {
+            "status": "delivered",
+            "delivered_at": "2026-12-04T12:00:00Z",
+        },
+        {
+            "status": "cancelled",
+            "order_id": "replacement-order",
+        },
+    ],
+)
+def test_status_update_rejects_invalid_request(
+    progression_api,
+    delivery_service_storage,
+    admin_headers,
+    payload,
+):
+    """
+    Verify that malformed requests and attempts
+    to modify unsupported fields are rejected.
+    """
+
+    client, delivery = progression_api
+
+    before_deliveries = load_deliveries()
+
+    before_orders = load_orders(
+        path=delivery_service_storage,
+    )
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json=payload,
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 422
+
+    assert load_deliveries() == before_deliveries
+
+    assert load_orders(
+        path=delivery_service_storage,
+    ) == before_orders
+
+
+@pytest.mark.parametrize(
+    "new_status",
+    [
+        "pending",
+        "assigned",
+        "delivered",
+    ],
+)
+def test_status_update_rejects_invalid_transition(
+    progression_api,
+    admin_headers,
+    new_status,
+):
+    """
+    Verify that valid status values representing
+    prohibited transitions produce HTTP 400.
+    """
+
+    client, delivery = progression_api
+
+    before = load_deliveries()
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": new_status,
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 400
+    assert load_deliveries() == before
+
+
+def test_status_update_cannot_replace_driver_assignment(
+    authenticated_api_client,
+    pending_delivery,
+    admin_headers,
+):
+    """
+    Verify that general status updates cannot
+    bypass the dedicated driver assignment endpoint.
+    """
+
+    response = authenticated_api_client.patch(
+        f"/deliveries/{pending_delivery['id']}",
+        json={
+            "status": "assigned",
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 400
+
+    assert load_delivery_by_id(
+        pending_delivery["id"]
+    )["status"] == "pending"
+
+
+def test_dispatch_endpoint_requires_ready_order(
+    progression_api,
+    set_order_status,
+    admin_headers,
+):
+    """
+    Verify that dispatching an order that is still
+    being prepared produces HTTP 400.
+    """
+
+    client, delivery = progression_api
+
+    set_order_status(
+        delivery["order_id"],
+        "preparing",
+    )
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "out_for_delivery",
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 400
+
+    assert load_delivery_by_id(
+        delivery["id"]
+    )["status"] == "assigned"
+
+
+def test_status_update_delivery_not_found(
+    progression_api,
+    admin_headers,
+):
+    """
+    Verify that updating a nonexistent delivery
+    produces HTTP 404.
+    """
+
+    client, _ = progression_api
+
+    response = client.patch(
+        "/deliveries/missing-delivery",
+        json={
+            "status": "cancelled",
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"] == (
+        "Delivery not found"
+    )
+
+
+def test_dispatched_delivery_cannot_be_cancelled(
+    dispatched_api,
+    admin_headers,
+):
+    """
+    Verify that dispatched deliveries cannot be
+    cancelled through the status update endpoint.
+    """
+
+    client, delivery = dispatched_api
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "cancelled",
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 400
+
+    assert load_delivery_by_id(
+        delivery["id"]
+    )["status"] == "out_for_delivery"
+
+
+# ============================================================
+# Driver Dispatch Conflicts
+# ============================================================
+
+def test_dispatch_endpoint_rejects_busy_driver(
+    dispatched_api,
+    set_order_status,
+    delivery_service_storage,
+    admin_headers,
+):
+    """
+    Verify that dispatching a second delivery for
+    a busy driver produces HTTP 409.
+
+    Unsuccessful dispatch must preserve both
+    associated resources.
+    """
+
+    client, first = dispatched_api
+
+    set_order_status(
+        "order-2",
+        "ready",
+    )
+
+    creation = client.post(
+        "/deliveries",
+        json={
+            "order_id": "order-2",
+        },
+        headers=admin_headers,
+    )
+
+    assert creation.status_code == 201
+
+    second = creation.json()
+
+    assignment = client.patch(
+        f"/deliveries/{second['id']}/driver",
+        json={
+            "driver_id": first["driver_id"],
+        },
+        headers=admin_headers,
+    )
+
+    assert assignment.status_code == 200
+
+    before_deliveries = load_deliveries()
+
+    before_orders = load_orders(
+        path=delivery_service_storage,
+    )
+
+    response = client.patch(
+        f"/deliveries/{second['id']}",
+        json={
+            "status": "out_for_delivery",
+        },
+        headers=admin_headers,
+    )
+
+    assert response.status_code == 409
+
+    assert response.json()["detail"] == (
+        "Driver already has a delivery out for delivery"
+    )
+
+    assert load_deliveries() == before_deliveries
+
+    assert load_orders(
+        path=delivery_service_storage,
+    ) == before_orders
+
+
+# ============================================================
+# Status Update Authentication
+# ============================================================
+
+def test_status_update_requires_authentication(
+    progression_api,
+):
+    """
+    Verify that delivery status updates require
+    valid authentication credentials.
+    """
+
+    client, delivery = progression_api
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "cancelled",
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_status_update_rejects_invalid_token(
+    progression_api,
+):
+    """
+    Verify that invalid bearer tokens cannot
+    authorize delivery status updates.
+    """
+
+    client, delivery = progression_api
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "cancelled",
+        },
+        headers={
+            "Authorization": "Bearer invalid-token",
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_status_update_rejects_nonexistent_account(
+    progression_api,
+    auth_headers,
+):
+    """
+    Verify that signed tokens associated with missing
+    accounts cannot authorize status updates.
+    """
+
+    client, delivery = progression_api
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "cancelled",
+        },
+        headers=auth_headers(
+            "missing-account",
+            role="admin",
+        ),
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        "admin",
+        "restaurant_owner",
+    ],
+)
+def test_status_update_rejects_inactive_staff(
+    progression_api,
+    add_account,
+    auth_headers,
+    role,
+):
+    """
+    Verify that inactive staff accounts cannot
+    modify delivery statuses.
+    """
+
+    client, delivery = progression_api
+
+    account = add_account(
+        account_id="inactive-status-staff",
+        email="inactive-status-staff@example.com",
+        password="TestPassword123!",
+        name="Inactive Staff",
+        role=role,
+        active=False,
+    )
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "cancelled",
+        },
+        headers=auth_headers(
+            account["id"],
+            role=role,
+        ),
+    )
+
+    assert response.status_code == 403
+
+
+# ============================================================
+# Status Update Authorization and Ownership
+# ============================================================
+
+def test_customer_cannot_update_own_delivery_status(
+    progression_api,
+    delivery_service_storage,
+    customer_headers,
+):
+    """
+    Verify that delivery retrieval permission does
+    not grant customers status modification permission.
+    """
+
+    client, delivery = progression_api
+
+    before_deliveries = load_deliveries()
+
+    before_orders = load_orders(
+        path=delivery_service_storage,
+    )
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "cancelled",
+        },
+        headers=customer_headers,
+    )
+
+    assert response.status_code == 403
+
+    assert load_deliveries() == before_deliveries
+
+    assert load_orders(
+        path=delivery_service_storage,
+    ) == before_orders
+
+
+def test_driver_cannot_update_delivery_status(
+    progression_api,
+    auth_headers,
+):
+    """
+    Verify that drivers cannot use the currently
+    supported staff status update endpoint.
+    """
+
+    client, delivery = progression_api
+
+    response = client.patch(
+        f"/deliveries/{delivery['id']}",
+        json={
+            "status": "out_for_delivery",
+        },
+        headers=auth_headers(
+            delivery["driver_id"],
+            role="driver",
+        ),
+    )
+
+    assert response.status_code == 403
+
+
+def test_owner_cannot_update_unrelated_delivery(
+    retrieval_api,
+    owner_headers,
+):
+    """
+    Verify that restaurant ownership is enforced
+    when updating delivery statuses.
+    """
+
+    before = load_deliveries()
+
+    # Delivery 4 belongs to Order 3, which is
+    # associated with a restaurant not owned
+    # by the authenticated restaurant owner.
+    response = retrieval_api.patch(
+        "/deliveries/delivery-4",
+        json={
+            "status": "cancelled",
+        },
+        headers=owner_headers,
+    )
+
+    assert response.status_code == 403
+    assert load_deliveries() == before
+
+
+# ============================================================
+# Complete Delivery Lifecycle Integration
+# ============================================================
+
+def test_complete_delivery_lifecycle(
+    delivery_api,
+    driver_accounts,
+    delivery_service_storage,
+    admin_headers,
+    customer_headers,
+):
+    """
+    Verify the complete delivery lifecycle through
+    the public API.
+
+    The lifecycle includes:
+        - Delivery creation.
+        - Customer retrieval of a pending delivery.
+        - Driver assignment.
+        - Delivery dispatch.
+        - Order status synchronization.
+        - Delivery completion.
+        - Customer retrieval of the completed delivery.
+        - Historical order delivery retrieval.
+    """
+
+    # --------------------------------------------------------
+    # Delivery Creation
+    # --------------------------------------------------------
+
+    creation = delivery_api.post(
+        "/deliveries",
+        json={
+            "order_id": "order-1",
+        },
+        headers=admin_headers,
+    )
+
+    assert creation.status_code == 201
+
+    created = creation.json()
+
+    delivery_id = created["id"]
+
+    endpoint = f"/deliveries/{delivery_id}"
+
+    assert created["status"] == "pending"
+    assert created["driver_id"] is None
+    assert created["delivered_at"] is None
+
+    order = load_order_by_id(
+        "order-1",
+        path=delivery_service_storage,
+    )
+
+    assert order["status"] == "ready"
+
+    # --------------------------------------------------------
+    # Initial Customer Retrieval
+    # --------------------------------------------------------
+
+    retrieval = delivery_api.get(
+        endpoint,
+        headers=customer_headers,
+    )
+
+    assert retrieval.status_code == 200
+    assert retrieval.json()["status"] == "pending"
+
+    # --------------------------------------------------------
+    # Driver Assignment
+    # --------------------------------------------------------
+
+    driver_id = driver_accounts["active"]["id"]
+
+    assignment = delivery_api.patch(
+        f"{endpoint}/driver",
+        json={
+            "driver_id": driver_id,
+        },
+        headers=admin_headers,
+    )
+
+    assert assignment.status_code == 200
+
+    assigned = assignment.json()
+
+    assert assigned["status"] == "assigned"
+    assert assigned["driver_id"] == driver_id
+
+    order = load_order_by_id(
+        "order-1",
+        path=delivery_service_storage,
+    )
+
+    assert order["status"] == "ready"
+
+    retrieval = delivery_api.get(
+        endpoint,
+        headers=customer_headers,
+    )
+
+    assert retrieval.status_code == 200
+    assert retrieval.json()["status"] == "assigned"
+
+    # --------------------------------------------------------
+    # Delivery Dispatch
+    # --------------------------------------------------------
+
+    dispatch = delivery_api.patch(
+        endpoint,
+        json={
+            "status": "out_for_delivery",
+        },
+        headers=admin_headers,
+    )
+
+    assert dispatch.status_code == 200
+
+    dispatched = dispatch.json()
+
+    assert dispatched["status"] == "out_for_delivery"
+    assert dispatched["driver_id"] == driver_id
+    assert dispatched["delivered_at"] is None
+
+    order = load_order_by_id(
+        "order-1",
+        path=delivery_service_storage,
+    )
+
+    assert order["status"] == "out_for_delivery"
+
+    retrieval = delivery_api.get(
+        endpoint,
+        headers=customer_headers,
+    )
+
+    assert retrieval.status_code == 200
+
+    assert retrieval.json()["status"] == (
+        "out_for_delivery"
+    )
+
+    # --------------------------------------------------------
+    # Delivery Completion
+    # --------------------------------------------------------
+
+    completion = delivery_api.patch(
+        endpoint,
+        json={
+            "status": "delivered",
+        },
+        headers=admin_headers,
+    )
+
+    assert completion.status_code == 200
+
+    completed = completion.json()
+
+    assert completed["status"] == "delivered"
+    assert completed["driver_id"] == driver_id
+    assert completed["delivered_at"] is not None
+
+    order = load_order_by_id(
+        "order-1",
+        path=delivery_service_storage,
+    )
+
+    assert order["status"] == "delivered"
+
+    # --------------------------------------------------------
+    # Final Customer Retrieval
+    # --------------------------------------------------------
+
+    retrieval = delivery_api.get(
+        endpoint,
+        headers=customer_headers,
+    )
+
+    assert retrieval.status_code == 200
+    assert retrieval.json() == completed
+
+    history = delivery_api.get(
+        "/orders/order-1/deliveries",
+        headers=customer_headers,
+    )
+
+    assert history.status_code == 200
+
+    assert history.json() == [
+        completed,
+    ]
+
+    # --------------------------------------------------------
+    # Persistent Record Verification
+    # --------------------------------------------------------
+
+    stored = load_delivery_by_id(
+        delivery_id
+    )
+
+    assert stored["status"] == "delivered"
+    assert stored["driver_id"] == driver_id
+
+    assert stored["created_at"] is not None
+    assert stored["delivered_at"] is not None
+
+    # The lifecycle must modify the original record
+    # rather than create a new delivery for each stage.
+    assert len(load_deliveries()) == 1

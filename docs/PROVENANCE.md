@@ -152,6 +152,93 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - Validation: Reran test suite after each section of the refactor.
 - PR or commit: #226
 
+
+## Entry 15 — Delivery creation and driver assignment (Epic L)
+
+- Student: Trinity Bell
+- Artifact:
+  - `backend/app/core/exceptions.py`
+  - `backend/app/core/roles.py`
+  - `backend/app/schemas/delivery.py`
+  - `backend/app/repositories/delivery_repository.py`
+  - `backend/app/services/delivery_service.py`
+  - `backend/app/api/routes/deliveries.py`
+  - `backend/app/main.py`
+  - `backend/scripts/__init__.py`
+  - `backend/scripts/create_driver.py`
+  - `backend/tests/conftest.py`
+  - `backend/tests/app/test_delivery_repository.py`
+  - `backend/tests/app/test_delivery_service.py`
+  - `backend/tests/app/test_deliveries_routes.py`
+  - `backend/tests/app/test_driver_provisioning.py`
+- Label: AI-GENERATED
+- AI tool: ChatGPT
+- Purpose: Implement delivery creation, order eligibility
+  validation, duplicate active delivery prevention, staff
+  authorization, driver assignment, eligible driver discovery,
+  and local driver account provisioning.
+- Influence: Generated implementation and automated testing
+  code following existing application architecture,
+  documentation conventions, and testing practices.
+- Validation: All existing and new tests passed.
+- PR or commit: `feature/delivery-creation`
+
+
+## Entry 16 — Delivery retrieval and ownership (Epic L)
+
+- Student(s): Trinity Bell
+- Artifact:
+  - `backend/app/services/delivery_service.py`
+  - `backend/app/api/routes/deliveries.py`
+  - `backend/app/api/routes/orders.py`
+  - `backend/tests/conftest.py`
+  - `backend/tests/service/test_delivery_service.py`
+  - `backend/tests/routes/test_deliveries_routes.py`
+- Label: AI-GENERATED
+- AI tool: ChatGPT
+- Purpose: Implement individual and order-specific delivery
+  retrieval, including customer ownership validation,
+  restaurant ownership validation, administrator access,
+  historical delivery retrieval, and chronological ordering.
+- Influence: Generated service functions, authorization logic,
+  API endpoints, shared testing fixtures, and automated tests
+  following existing repository architecture and conventions.
+- Validation: All past and new tests passed.
+- PR or commit: `feature/delivery-retrieval`
+
+
+## Entry 17 — Delivery status progression and persistence (Epic L)
+
+- Student: Trinity Bell
+- Artifact:
+  - `backend/app/core/persistence.py`
+  - `backend/app/repositories/order_repository.py`
+  - `backend/app/repositories/delivery_repository.py`
+  - `backend/app/services/delivery_service.py`
+  - `backend/app/api/routes/deliveries.py`
+  - `backend/tests/conftest.py`
+  - `backend/tests/core/test_persistence.py`
+  - `backend/tests/repository/test_order_repository.py`
+  - `backend/tests/repository/test_delivery_repository.py`
+  - `backend/tests/service/test_delivery_service.py`
+  - `backend/tests/routes/test_deliveries_routes.py`
+- Label: AI-GENERATED
+- AI tool: ChatGPT
+- Purpose: Implement delivery lifecycle progression,
+  dispatch validation, delivery completion, cancellation,
+  associated order synchronization, and coordinated JSON
+  persistence.
+- Influence: Generated shared persistence utilities,
+  repository updates, service validation and progression
+  functions, API endpoint definitions, testing fixtures,
+  and automated tests following the existing repository
+  architecture and documentation conventions.
+- Validation: Full backend regression suite executed
+  successfully. All tests passed, including persistence
+  failure recovery, concurrent dispatch, authorization,
+  order synchronization, and complete delivery lifecycle
+  integration tests.
+- PR or commit: `feature/delivery-retrieval`
 ## Entry 15 — Staff order status updates (US K2: K2.1-K2.10)
 
 - Student(s): Aleem Shaik

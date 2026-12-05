@@ -1,5 +1,3 @@
-
-
 """
 Business logic for delivery management.
 
@@ -11,9 +9,17 @@ The delivery service is responsible for:
     - Generating delivery identifiers and timestamps.
     - Creating and persisting delivery records.
     - Retrieving individual delivery records.
+    - Verifying delivery retrieval authorization and ownership.
+    - Retrieving deliveries associated with an order.
     - Validating driver assignment requirements.
     - Assigning and reassigning drivers to deliveries.
     - Retrieving eligible drivers for delivery assignment.
+    - Validating delivery status transitions.
+    - Validating driver eligibility before dispatch.
+    - Preventing simultaneous dispatched deliveries.
+    - Synchronizing associated order statuses.
+    - Recording delivery completion timestamps.
+    - Cancelling deliveries before dispatch.
 
 Persistent storage is handled by the repository layer.
 
@@ -28,8 +34,12 @@ from datetime import datetime, timezone
 
 from app.core.delivery_status import (
     ASSIGNED,
+    CANCELLED,
     DEFAULT_STATUS,
+    DELIVERED,
+    OUT_FOR_DELIVERY,
     PENDING,
+    is_valid_transition,
 )
 from app.core.exceptions import (
     InvalidOperationError,
@@ -41,11 +51,14 @@ from app.core.identifiers import generate_delivery_id
 from app.core.order_status import (
     CONFIRMED,
     DEFAULT_STATUS as DEFAULT_ORDER_STATUS,
+    DELIVERED as ORDER_DELIVERED,
+    OUT_FOR_DELIVERY as ORDER_OUT_FOR_DELIVERY,
     PREPARING,
     READY,
 )
 from app.core.roles import (
     ADMIN,
+    CUSTOMER,
     DRIVER,
     RESTAURANT_OWNER,
 )
@@ -57,8 +70,11 @@ from app.repositories.delivery_repository import (
     create_delivery as persist_delivery,
     delivery_transaction,
     load_active_delivery_by_order,
+    load_deliveries_by_driver,
+    load_deliveries_by_order,
     load_delivery_by_id,
     update_delivery,
+    update_delivery_and_order,
 )
 from app.repositories.order_repository import (
     load_order_by_id,
@@ -101,6 +117,30 @@ ASSIGNABLE_DELIVERY_STATUSES = (
     PENDING,
     ASSIGNED,
 )
+
+
+
+# ============================================================
+# Delivery Status Progression Requirements
+# ============================================================
+
+# Driver assignment is performed through the dedicated
+# assignment operation rather than a general status update.
+#
+# The status update operation supports dispatch,
+# completion, and cancellation.
+UPDATABLE_DELIVERY_STATUSES = (
+    OUT_FOR_DELIVERY,
+    DELIVERED,
+    CANCELLED,
+)
+
+# Delivery transitions that require corresponding changes
+# to the associated order's lifecycle status.
+ORDER_STATUS_SYNCHRONIZATION = {
+    OUT_FOR_DELIVERY: ORDER_OUT_FOR_DELIVERY,
+    DELIVERED: ORDER_DELIVERED,
+}
 
 
 # ============================================================
@@ -180,6 +220,91 @@ def require_order_management_access(
 
 
 # ============================================================
+# Delivery Retrieval Authorization
+# ============================================================
+
+def require_delivery_reader(user: dict) -> None:
+    """
+    Verify that an account may retrieve delivery information.
+
+    Args:
+        user: Authenticated account information.
+
+    Raises:
+        PermissionDeniedError: If the account is inactive
+            or does not have an authorized retrieval role.
+
+    Customers, restaurant owners, and administrators may
+    retrieve delivery information.
+
+    Resource-specific ownership requirements are verified
+    separately using the associated order.
+    """
+
+    if not user.get("active", False):
+        raise PermissionDeniedError(
+            "Account is inactive"
+        )
+
+    if user.get("role") not in (
+        CUSTOMER,
+        RESTAURANT_OWNER,
+        ADMIN,
+    ):
+        raise PermissionDeniedError(
+            "You do not have permission to access deliveries"
+        )
+
+
+def require_order_delivery_access(
+    order: dict,
+    user: dict,
+) -> None:
+    """
+    Verify that a user may retrieve an order's deliveries.
+
+    Args:
+        order: Associated order record.
+        user: Authenticated account information.
+
+    Raises:
+        PermissionDeniedError: If the user does not have
+            permission to retrieve the associated deliveries.
+
+    Customers may retrieve deliveries associated with
+    their own orders.
+
+    Restaurant owners may retrieve deliveries associated
+    with restaurants that they own.
+
+    Administrators may retrieve deliveries associated
+    with any order.
+    """
+
+    require_delivery_reader(user)
+
+    if user["role"] == CUSTOMER:
+
+        # Verify customer ownership through the
+        # associated order.
+        if order["customer_id"] != user["id"]:
+            raise PermissionDeniedError(
+                "You do not have permission to access "
+                "deliveries for this order"
+            )
+
+        return
+
+    # Reuse existing staff authorization and restaurant
+    # ownership validation.
+    require_order_management_access(
+        order,
+        user,
+    )
+
+
+
+# ============================================================
 # Associated Order Retrieval
 # ============================================================
 
@@ -239,6 +364,66 @@ def get_delivery(delivery_id: str) -> dict:
         )
 
     return delivery
+
+
+# ============================================================
+# Authorized Delivery Retrieval
+# ============================================================
+
+def get_delivery_details(delivery_id: str, user: dict) -> dict:
+    """
+    Retrieve an individual delivery accessible to the requesting user.
+
+    Raises:
+        PermissionDeniedError: If the user lacks access.
+        ResourceNotFoundError: If the delivery or order is missing.
+    """
+
+    # Reject unauthorized roles before retrieving resources.
+    require_delivery_reader(user)
+
+    with delivery_transaction():
+        delivery = get_delivery(delivery_id)
+        order = get_delivery_order(delivery["order_id"])
+
+        require_order_delivery_access(order, user)
+
+        return delivery
+
+
+# ============================================================
+# Order Delivery Retrieval
+# ============================================================
+
+def get_order_deliveries(order_id: str, user: dict) -> list[dict]:
+    """
+    Retrieve all deliveries associated with an accessible order.
+
+    Includes active and historical records, newest first.
+    Returns an empty list if the order has no deliveries.
+
+    Raises:
+        PermissionDeniedError: If the user lacks access.
+        ResourceNotFoundError: If the order does not exist.
+    """
+
+    require_delivery_reader(user)
+
+    with delivery_transaction():
+        order = get_delivery_order(order_id)
+        require_order_delivery_access(order, user)
+
+        deliveries = load_deliveries_by_order(order_id)
+
+        # Parse timestamps for chronological rather than lexical sorting.
+        return sorted(
+            deliveries,
+            key=lambda delivery: (
+                Delivery(**delivery).created_at,
+                delivery["id"],
+            ),
+            reverse=True,
+        )
 
 
 # ============================================================
@@ -604,6 +789,339 @@ def assign_driver(
         )
 
         result = update_delivery(record)
+
+        if result is None:
+            raise ResourceNotFoundError(
+                "Delivery not found"
+            )
+
+        return result
+
+
+# ============================================================
+# Delivery Status Transition Validation
+# ============================================================
+
+def validate_delivery_status_transition(
+    delivery: dict,
+    new_status: str,
+) -> None:
+    """
+    Verify that the requested delivery transition is valid.
+
+    Args:
+        delivery: Existing delivery record.
+        new_status: Proposed delivery status.
+
+    Raises:
+        InvalidOperationError: If the requested status
+            cannot be assigned through the status update
+            operation or the transition is prohibited.
+
+    Driver assignment is handled by a dedicated operation.
+
+    All other transitions are validated using the shared
+    delivery lifecycle definitions.
+    """
+
+    if new_status not in UPDATABLE_DELIVERY_STATUSES:
+        raise InvalidOperationError(
+            "Delivery status cannot be set through "
+            "the status update operation"
+        )
+
+    current_status = delivery["status"]
+
+    if not is_valid_transition(
+        current_status,
+        new_status,
+    ):
+        raise InvalidOperationError(
+            f"Invalid delivery status transition: "
+            f"{current_status} to {new_status}"
+        )
+
+
+
+# ============================================================
+# Driver Availability Validation
+# ============================================================
+
+def validate_driver_availability(
+    driver_id: str,
+    delivery_id: str,
+) -> None:
+    """
+    Verify that a driver may dispatch another delivery.
+
+    Args:
+        driver_id: Identifier of the assigned driver.
+        delivery_id: Identifier of the delivery being
+            prepared for dispatch.
+
+    Raises:
+        ResourceConflictError: If the driver already has
+            another delivery out for delivery.
+
+    Drivers may receive multiple assignments before
+    dispatch, but may have only one dispatched delivery
+    at a time.
+
+    Availability must be checked while holding the shared
+    storage lock to prevent simultaneous dispatch requests
+    from bypassing the restriction.
+    """
+
+    deliveries = load_deliveries_by_driver(
+        driver_id
+    )
+
+    for existing in deliveries:
+
+        if (
+            existing["id"] != delivery_id
+            and existing["status"] == OUT_FOR_DELIVERY
+        ):
+            raise ResourceConflictError(
+                "Driver already has a delivery "
+                "out for delivery"
+            )
+
+
+
+# ============================================================
+# Delivery Dispatch Validation
+# ============================================================
+
+def validate_delivery_dispatch(
+    delivery: dict,
+    order: dict,
+) -> None:
+    """
+    Verify that a delivery is ready to be dispatched.
+
+    Args:
+        delivery: Existing delivery record.
+        order: Associated order record.
+
+    Raises:
+        InvalidOperationError: If the order is not ready,
+            no driver is assigned, or the assigned driver
+            is no longer eligible.
+        ResourceNotFoundError: If the assigned driver's
+            account no longer exists.
+        ResourceConflictError: If the assigned driver
+            already has another dispatched delivery.
+
+    Dispatch requires a ready order and an active,
+    eligible, available driver.
+
+    Driver eligibility is revalidated at dispatch because
+    account information may have changed since assignment.
+    """
+
+    order_status = order.get(
+        "status",
+        DEFAULT_ORDER_STATUS,
+    )
+
+    if order_status != READY:
+        raise InvalidOperationError(
+            "Order must be ready before delivery dispatch"
+        )
+
+    driver_id = delivery.get("driver_id")
+
+    if not driver_id:
+        raise InvalidOperationError(
+            "Delivery must have an assigned driver "
+            "before dispatch"
+        )
+
+    # The driver's account may have been deactivated
+    # or otherwise modified after initial assignment.
+    validate_driver_eligibility(
+        driver_id
+    )
+
+    validate_driver_availability(
+        driver_id=driver_id,
+        delivery_id=delivery["id"],
+    )
+
+
+
+# ============================================================
+# Delivery Completion Validation
+# ============================================================
+
+def validate_delivery_completion(
+    delivery: dict,
+    order: dict,
+) -> None:
+    """
+    Verify that a dispatched delivery can be completed.
+
+    Args:
+        delivery: Existing delivery record.
+        order: Associated order record.
+
+    Raises:
+        InvalidOperationError: If the associated order
+            is not out for delivery or the delivery
+            has no assigned driver.
+
+    Both the delivery and its associated order must
+    be in the appropriate lifecycle stage.
+
+    Driver account activation is not revalidated during
+    completion because account deactivation after dispatch
+    must not prevent authorized staff from recording
+    a successfully completed delivery.
+    """
+
+    if order.get(
+        "status",
+        DEFAULT_ORDER_STATUS,
+    ) != ORDER_OUT_FOR_DELIVERY:
+        raise InvalidOperationError(
+            "Order must be out for delivery "
+            "before delivery completion"
+        )
+
+    if not delivery.get("driver_id"):
+        raise InvalidOperationError(
+            "Delivery must have an assigned driver "
+            "before completion"
+        )
+
+
+
+# ============================================================
+# Delivery Status Progression
+# ============================================================
+
+def update_delivery_status(
+    delivery_id: str,
+    new_status: str,
+    user: dict,
+) -> dict:
+    """
+    Update an existing delivery's lifecycle status.
+
+    Args:
+        delivery_id: Identifier of the delivery to modify.
+        new_status: Proposed delivery status.
+        user: Authenticated staff account information.
+
+    Returns:
+        The updated delivery dictionary.
+
+    Raises:
+        PermissionDeniedError: If the requesting user
+            cannot manage the associated delivery.
+        ResourceNotFoundError: If a required delivery,
+            order, or driver record does not exist.
+        InvalidOperationError: If the requested transition
+            or associated resources are ineligible.
+        ResourceConflictError: If the assigned driver
+            already has another dispatched delivery.
+
+    Dispatching and completing a delivery also update
+    its associated order's lifecycle status.
+
+    Cancelling a delivery before dispatch does not cancel
+    the associated order, allowing staff to arrange
+    a replacement delivery.
+
+    Delivery completion records a UTC completion timestamp.
+
+    Retrieval, authorization, validation, and persistence
+    occur within the shared storage lock.
+    """
+
+    # Reject unauthorized staff before retrieving
+    # delivery or order records.
+    require_delivery_staff(user)
+
+    with delivery_transaction():
+
+        delivery = get_delivery(
+            delivery_id
+        )
+
+        order = get_delivery_order(
+            delivery["order_id"]
+        )
+
+        require_order_management_access(
+            order,
+            user,
+        )
+
+        validate_delivery_status_transition(
+            delivery,
+            new_status,
+        )
+
+        # Apply requirements specific to the requested
+        # lifecycle transition.
+        if new_status == OUT_FOR_DELIVERY:
+            validate_delivery_dispatch(
+                delivery,
+                order,
+            )
+
+        elif new_status == DELIVERED:
+            validate_delivery_completion(
+                delivery,
+                order,
+            )
+
+        # Use a single UTC timestamp for modification
+        # and completion when completing a delivery.
+        now = datetime.now(timezone.utc)
+
+        updated_delivery = {
+            **delivery,
+            "status": new_status,
+            "updated_at": now,
+        }
+
+        if new_status == DELIVERED:
+            updated_delivery["delivered_at"] = now
+
+        # Validate the complete delivery record before
+        # performing any persistent modifications.
+        delivery_record = Delivery(
+            **updated_delivery
+        ).model_dump(
+            mode="json"
+        )
+
+        # Dispatch and completion require the associated
+        # order to progress alongside the delivery.
+        if new_status in ORDER_STATUS_SYNCHRONIZATION:
+
+            updated_order = {
+                **order,
+                "status": (
+                    ORDER_STATUS_SYNCHRONIZATION[
+                        new_status
+                    ]
+                ),
+            }
+
+            return update_delivery_and_order(
+                delivery=delivery_record,
+                order=updated_order,
+                original_order=order,
+            )
+
+        # Cancellation modifies only the delivery.
+        result = update_delivery(
+            delivery_record
+        )
 
         if result is None:
             raise ResourceNotFoundError(

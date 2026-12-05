@@ -12,6 +12,10 @@ These tests verify:
     - Distinguishing active and historical deliveries.
     - Retrieving deliveries assigned to a driver.
     - Updating existing delivery records.
+    - Coordinated delivery and order updates.
+    - Recovery following unsuccessful persistence.
+    - Preservation of unrelated delivery and order records.
+    - Detection of unsuccessful recovery operations.
 
 Tests use isolated JSON storage to prevent modifications
 to application development data.
@@ -23,8 +27,17 @@ separately from repository operations.
 
 import json
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 
+from app.core.exceptions import (
+    ResourceConflictError,
+    ResourceNotFoundError,
+)
+from app.core.persistence import storage_transaction
+from app.repositories import delivery_repository
 from app.repositories.delivery_repository import (
     create_delivery,
     load_active_delivery_by_order,
@@ -34,12 +47,12 @@ from app.repositories.delivery_repository import (
     load_delivery_by_id,
     save_deliveries,
     update_delivery,
+    update_delivery_and_order,
 )
-
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
-
-from app.core.exceptions import ResourceConflictError
+from app.repositories.order_repository import (
+    load_order_by_id,
+    load_orders,
+)
 
 
 # ============================================================
@@ -715,3 +728,717 @@ def test_update_delivery_not_found(
     assert update_delivery(updated) is None
 
     assert load_deliveries() == delivery_data
+
+
+# ============================================================
+# Coordinated Persistence Fixtures
+# ============================================================
+
+@pytest.fixture
+def coordinated_records(
+    populated_order_storage,
+    populated_delivery_storage,
+):
+    """
+    Prepare associated order and delivery records for
+    coordinated persistence tests.
+
+    The fixture uses Order 1 and its associated
+    assigned delivery.
+
+    Returns both original and proposed updated records
+    alongside their isolated storage paths.
+
+    Repository tests focus on persistence rather than
+    business-level transition validation.
+    """
+
+    original_order = load_order_by_id(
+        "order-1",
+        path=populated_order_storage,
+    )
+
+    original_delivery = load_delivery_by_id(
+        "delivery-2",
+        path=populated_delivery_storage,
+    )
+
+    updated_order = {
+        **original_order,
+        "status": "out_for_delivery",
+    }
+
+    updated_delivery = {
+        **original_delivery,
+        "status": "out_for_delivery",
+        "updated_at": "2026-12-04T20:00:00Z",
+    }
+
+    return {
+        "order_path": populated_order_storage,
+        "delivery_path": populated_delivery_storage,
+        "original_order": original_order,
+        "original_delivery": original_delivery,
+        "updated_order": updated_order,
+        "updated_delivery": updated_delivery,
+    }
+
+
+@pytest.fixture
+def persist_coordinated_records(
+    coordinated_records,
+):
+    """
+    Provide a utility for persisting the prepared
+    order and delivery updates.
+
+    The utility uses the same shared synchronization
+    mechanism required by production service operations.
+
+    Optional replacement records allow individual tests
+    to simulate different failure conditions.
+    """
+
+    records = coordinated_records
+
+    def _persist(
+        delivery=None,
+        order=None,
+        original_order=None,
+    ):
+
+        with storage_transaction():
+
+            return update_delivery_and_order(
+                delivery=(
+                    records["updated_delivery"]
+                    if delivery is None
+                    else delivery
+                ),
+                order=(
+                    records["updated_order"]
+                    if order is None
+                    else order
+                ),
+                original_order=(
+                    records["original_order"]
+                    if original_order is None
+                    else original_order
+                ),
+                delivery_path=records["delivery_path"],
+                order_path=records["order_path"],
+            )
+
+    return _persist
+
+
+# ============================================================
+# Successful Coordinated Persistence
+# ============================================================
+
+def test_update_delivery_and_order(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that coordinated persistence successfully
+    updates both associated records.
+    """
+
+    records = coordinated_records
+
+    result = persist_coordinated_records()
+
+    assert result == records["updated_delivery"]
+
+    assert load_order_by_id(
+        records["original_order"]["id"],
+        path=records["order_path"],
+    ) == records["updated_order"]
+
+    assert load_delivery_by_id(
+        records["original_delivery"]["id"],
+        path=records["delivery_path"],
+    ) == records["updated_delivery"]
+
+
+def test_coordinated_update_preserves_unrelated_orders(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that coordinated persistence modifies
+    only the associated order.
+    """
+
+    records = coordinated_records
+
+    before = load_orders(
+        path=records["order_path"],
+    )
+
+    persist_coordinated_records()
+
+    after = load_orders(
+        path=records["order_path"],
+    )
+
+    expected = [
+        records["updated_order"]
+        if order["id"] == records["updated_order"]["id"]
+        else order
+        for order in before
+    ]
+
+    assert after == expected
+
+
+def test_coordinated_update_preserves_unrelated_deliveries(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that coordinated persistence does not modify
+    historical or unrelated delivery records.
+    """
+
+    records = coordinated_records
+
+    before = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    persist_coordinated_records()
+
+    after = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    expected = [
+        records["updated_delivery"]
+        if delivery["id"] == records["updated_delivery"]["id"]
+        else delivery
+        for delivery in before
+    ]
+
+    assert after == expected
+
+
+# ============================================================
+# Coordinated Persistence Validation
+# ============================================================
+
+def test_coordinated_update_rejects_unrelated_order(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that a delivery cannot be used to modify
+    an unrelated order through coordinated persistence.
+    """
+
+    records = coordinated_records
+
+    before_orders = load_orders(
+        path=records["order_path"],
+    )
+
+    before_deliveries = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    unrelated_order = {
+        **records["updated_order"],
+        "id": "order-2",
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Delivery and order associations do not match",
+    ):
+        persist_coordinated_records(
+            order=unrelated_order,
+        )
+
+    assert load_orders(
+        path=records["order_path"],
+    ) == before_orders
+
+    assert load_deliveries(
+        path=records["delivery_path"],
+    ) == before_deliveries
+
+
+def test_coordinated_update_rejects_unrelated_original_order(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that recovery information cannot reference
+    an unrelated order.
+    """
+
+    records = coordinated_records
+
+    before_orders = load_orders(
+        path=records["order_path"],
+    )
+
+    before_deliveries = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    unrelated_original = {
+        **records["original_order"],
+        "id": "order-2",
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="Delivery and order associations do not match",
+    ):
+        persist_coordinated_records(
+            original_order=unrelated_original,
+        )
+
+    assert load_orders(
+        path=records["order_path"],
+    ) == before_orders
+
+    assert load_deliveries(
+        path=records["delivery_path"],
+    ) == before_deliveries
+
+
+def test_coordinated_update_order_not_found(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that coordinated persistence cannot update
+    a delivery when its associated order is missing.
+    """
+
+    records = coordinated_records
+
+    before_orders = load_orders(
+        path=records["order_path"],
+    )
+
+    before_deliveries = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    missing_original = {
+        **records["original_order"],
+        "id": "missing-order",
+    }
+
+    missing_updated = {
+        **records["updated_order"],
+        "id": "missing-order",
+    }
+
+    delivery = {
+        **records["updated_delivery"],
+        "order_id": "missing-order",
+    }
+
+    with pytest.raises(
+        ResourceNotFoundError,
+        match="Order not found",
+    ):
+        persist_coordinated_records(
+            delivery=delivery,
+            order=missing_updated,
+            original_order=missing_original,
+        )
+
+    assert load_orders(
+        path=records["order_path"],
+    ) == before_orders
+
+    assert load_deliveries(
+        path=records["delivery_path"],
+    ) == before_deliveries
+
+
+def test_coordinated_update_delivery_not_found(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that a missing delivery causes the original
+    order to be restored following an unsuccessful update.
+    """
+
+    records = coordinated_records
+
+    before_orders = load_orders(
+        path=records["order_path"],
+    )
+
+    before_deliveries = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    missing_delivery = {
+        **records["updated_delivery"],
+        "id": "missing-delivery",
+    }
+
+    with pytest.raises(
+        ResourceNotFoundError,
+        match="Delivery not found",
+    ):
+        persist_coordinated_records(
+            delivery=missing_delivery,
+        )
+
+    assert load_orders(
+        path=records["order_path"],
+    ) == before_orders
+
+    assert load_deliveries(
+        path=records["delivery_path"],
+    ) == before_deliveries
+
+
+# ============================================================
+# Coordinated Persistence Failure Recovery
+# ============================================================
+
+def test_failed_order_write_preserves_both_resources(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that unsuccessful order persistence prevents
+    the associated delivery from being modified.
+    """
+
+    records = coordinated_records
+
+    before_orders = load_orders(
+        path=records["order_path"],
+    )
+
+    before_deliveries = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    invalid_order = {
+        **records["updated_order"],
+        "status": object(),
+    }
+
+    with pytest.raises(TypeError):
+        persist_coordinated_records(
+            order=invalid_order,
+        )
+
+    assert load_orders(
+        path=records["order_path"],
+    ) == before_orders
+
+    assert load_deliveries(
+        path=records["delivery_path"],
+    ) == before_deliveries
+
+
+def test_failed_delivery_serialization_restores_order(
+    coordinated_records,
+    persist_coordinated_records,
+):
+    """
+    Verify that an unsuccessful delivery write restores
+    the order that was previously updated.
+    """
+
+    records = coordinated_records
+
+    before_orders = load_orders(
+        path=records["order_path"],
+    )
+
+    before_deliveries = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    invalid_delivery = {
+        **records["updated_delivery"],
+        "status": object(),
+    }
+
+    with pytest.raises(TypeError):
+        persist_coordinated_records(
+            delivery=invalid_delivery,
+        )
+
+    assert load_orders(
+        path=records["order_path"],
+    ) == before_orders
+
+    assert load_deliveries(
+        path=records["delivery_path"],
+    ) == before_deliveries
+
+
+def test_failed_delivery_write_restores_order(
+    coordinated_records,
+    persist_coordinated_records,
+    monkeypatch,
+):
+    """
+    Verify that a delivery persistence exception
+    causes the original order to be restored.
+    """
+
+    records = coordinated_records
+
+    before_orders = load_orders(
+        path=records["order_path"],
+    )
+
+    before_deliveries = load_deliveries(
+        path=records["delivery_path"],
+    )
+
+    def failed_delivery_update(
+        delivery,
+        path=None,
+    ):
+
+        # Confirm that the order update occurred
+        # before the delivery write was attempted.
+        assert load_order_by_id(
+            records["original_order"]["id"],
+            path=records["order_path"],
+        ) == records["updated_order"]
+
+        raise OSError(
+            "Simulated delivery persistence failure"
+        )
+
+    monkeypatch.setattr(
+        delivery_repository,
+        "update_delivery",
+        failed_delivery_update,
+    )
+
+    with pytest.raises(
+        OSError,
+        match="Simulated delivery persistence failure",
+    ):
+        persist_coordinated_records()
+
+    assert load_orders(
+        path=records["order_path"],
+    ) == before_orders
+
+    assert load_deliveries(
+        path=records["delivery_path"],
+    ) == before_deliveries
+
+
+def test_failed_order_write_does_not_attempt_delivery_write(
+    coordinated_records,
+    persist_coordinated_records,
+    monkeypatch,
+):
+    """
+    Verify that delivery persistence is not attempted
+    after the initial order write fails.
+    """
+
+    def failed_order_update(
+        order,
+        path=None,
+    ):
+        raise OSError(
+            "Simulated order persistence failure"
+        )
+
+    def unexpected_delivery_update(
+        delivery,
+        path=None,
+    ):
+        pytest.fail(
+            "Delivery update attempted after order failure"
+        )
+
+    monkeypatch.setattr(
+        delivery_repository,
+        "update_order",
+        failed_order_update,
+    )
+
+    monkeypatch.setattr(
+        delivery_repository,
+        "update_delivery",
+        unexpected_delivery_update,
+    )
+
+    with pytest.raises(
+        OSError,
+        match="Simulated order persistence failure",
+    ):
+        persist_coordinated_records()
+
+
+# ============================================================
+# Unsuccessful Recovery Detection
+# ============================================================
+
+def test_coordinated_update_reports_failed_recovery(
+    coordinated_records,
+    persist_coordinated_records,
+    monkeypatch,
+):
+    """
+    Verify that unsuccessful recovery raises an explicit
+    runtime error.
+
+    The initial order write succeeds, the delivery
+    write fails, and the attempted order restoration
+    also fails.
+
+    The repository must not report successful recovery
+    when the resources remain inconsistent.
+    """
+
+    records = coordinated_records
+
+    original_update_order = (
+        delivery_repository.update_order
+    )
+
+    attempts = []
+
+    def simulated_order_update(
+        order,
+        path=None,
+    ):
+
+        attempts.append(order)
+
+        if len(attempts) == 1:
+
+            return original_update_order(
+                order,
+                path=path,
+            )
+
+        raise OSError(
+            "Simulated recovery failure"
+        )
+
+    def failed_delivery_update(
+        delivery,
+        path=None,
+    ):
+        raise OSError(
+            "Simulated delivery persistence failure"
+        )
+
+    monkeypatch.setattr(
+        delivery_repository,
+        "update_order",
+        simulated_order_update,
+    )
+
+    monkeypatch.setattr(
+        delivery_repository,
+        "update_delivery",
+        failed_delivery_update,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Delivery update failed and order recovery was unsuccessful",
+    ) as error:
+
+        persist_coordinated_records()
+
+    assert attempts == [
+        records["updated_order"],
+        records["original_order"],
+    ]
+
+    assert isinstance(
+        error.value.__cause__,
+        OSError,
+    )
+
+    # Recovery failed, so the updated order remains
+    # persisted while the delivery remains unchanged.
+    assert load_order_by_id(
+        records["original_order"]["id"],
+        path=records["order_path"],
+    ) == records["updated_order"]
+
+    assert load_delivery_by_id(
+        records["original_delivery"]["id"],
+        path=records["delivery_path"],
+    ) == records["original_delivery"]
+
+
+def test_coordinated_update_reports_missing_recovery_record(
+    coordinated_records,
+    persist_coordinated_records,
+    monkeypatch,
+):
+    """
+    Verify that an unsuccessful restoration returning
+    None is treated as a recovery failure.
+    """
+
+    original_update_order = (
+        delivery_repository.update_order
+    )
+
+    attempts = []
+
+    def simulated_order_update(
+        order,
+        path=None,
+    ):
+
+        attempts.append(order)
+
+        if len(attempts) == 1:
+
+            return original_update_order(
+                order,
+                path=path,
+            )
+
+        return None
+
+    def failed_delivery_update(
+        delivery,
+        path=None,
+    ):
+        raise OSError(
+            "Simulated delivery persistence failure"
+        )
+
+    monkeypatch.setattr(
+        delivery_repository,
+        "update_order",
+        simulated_order_update,
+    )
+
+    monkeypatch.setattr(
+        delivery_repository,
+        "update_delivery",
+        failed_delivery_update,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Delivery update failed and order recovery was unsuccessful",
+    ):
+        persist_coordinated_records()
+
+    assert len(attempts) == 2

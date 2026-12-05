@@ -9,6 +9,7 @@ The delivery repository is responsible for:
     - Retrieving deliveries associated with an order.
     - Locating active deliveries associated with an order.
     - Updating existing delivery records.
+    - Coordinating delivery and associated order updates.
 
 The repository handles data access without performing
 business-level validation, authorization, driver eligibility
@@ -16,46 +17,61 @@ checks, or HTTP request handling.
 
 Optional storage paths allow tests to use isolated JSON
 files without modifying application data.
+
+Order and delivery repositories share storage synchronization
+to support coordinated updates across both resources.
+
+Delivery records are persisted through atomic file replacement
+to protect existing storage against incomplete writes.
 """
 
 
 import json
+
 from contextlib import contextmanager
 from pathlib import Path
-from threading import RLock
 
 from app.core import config
 from app.core.delivery_status import is_active_status
-from app.core.exceptions import ResourceConflictError
+from app.core.exceptions import (
+    ResourceConflictError,
+    ResourceNotFoundError,
+)
+from app.core.persistence import (
+    atomic_write_json,
+    storage_transaction,
+)
+from app.repositories.order_repository import (
+    update_order,
+)
+
 
 
 # ============================================================
 # Delivery Storage Concurrency
 # ============================================================
 
-# Serialize access to delivery storage within the current
-# application process.
-#
-# A reentrant lock allows repository operations to be called
-# safely within larger locked service operations.
-_delivery_lock = RLock()
-
-
 @contextmanager
 def delivery_transaction():
     """
     Protect a sequence of delivery storage operations.
 
-    The lock prevents other threads within the current
-    application process from accessing delivery storage
-    until the protected operation completes.
+    Delivery operations share storage synchronization
+    with order repository operations.
 
-    This is a synchronization mechanism rather than a
-    database transaction. It does not provide rollback
-    or synchronization between application processes.
+    This allows services to coordinate changes to both
+    orders and deliveries without acquiring independent
+    repository locks.
+
+    Nested operations are supported through the shared
+    reentrant storage lock.
+
+    This context manager provides synchronization within
+    the current application process, but does not provide
+    automatic rollback or cross-process locking.
     """
 
-    with _delivery_lock:
+    with storage_transaction():
         yield
 
 
@@ -103,6 +119,7 @@ def load_deliveries(
             return json.load(file)
 
 
+
 def save_deliveries(
     deliveries: list[dict],
     path: Path | None = None,
@@ -114,15 +131,20 @@ def save_deliveries(
         deliveries: Delivery dictionaries to persist.
         path: Optional alternative delivery storage path.
 
+    Atomic file replacement protects existing delivery
+    records against incomplete serialization or writing.
+
     The caller is responsible for ensuring that records
     contain valid, JSON-serializable delivery information.
     """
 
     file_path = _resolve(path)
 
-    with delivery_transaction():
-        with file_path.open("w", encoding="utf-8") as file:
-            json.dump(deliveries, file, indent=4)
+    atomic_write_json(
+        file_path,
+        deliveries,
+    )
+
 
 
 # ============================================================
@@ -332,3 +354,122 @@ def update_delivery(
 
         return None
 
+
+# ============================================================
+# Coordinated Order and Delivery Updates
+# ============================================================
+
+def update_delivery_and_order(
+    delivery: dict,
+    order: dict,
+    original_order: dict,
+    delivery_path: Path | None = None,
+    order_path: Path | None = None,
+) -> dict:
+    """
+    Persist coordinated delivery and order updates.
+
+    Args:
+        delivery: Complete updated delivery record.
+        order: Complete updated associated order record.
+        original_order: Order record before modification,
+            used for recovery if delivery persistence fails.
+        delivery_path: Optional alternative delivery
+            storage path.
+        order_path: Optional alternative order storage path.
+
+    Returns:
+        The updated delivery dictionary.
+
+    Raises:
+        ResourceNotFoundError: If the associated order or
+            delivery does not exist.
+        ValueError: If the supplied records do not describe
+            the same associated order.
+        RuntimeError: If restoring the original order fails.
+
+    The caller must validate the proposed records and hold
+    the shared storage lock from the initial resource
+    retrieval through completion of this operation.
+
+    Both updates are protected by the shared storage lock.
+
+    If order persistence succeeds but delivery persistence
+    fails, the original order is restored before the
+    operation releases the lock.
+
+    Recovery is best-effort and cannot protect against
+    application termination or filesystem failure between
+    writes to separate storage files.
+    """
+
+    # Prevent unrelated order records from being modified
+    # through a coordinated delivery update.
+    if (
+        delivery["order_id"] != order["id"]
+        or order["id"] != original_order["id"]
+    ):
+        raise ValueError(
+            "Delivery and order associations do not match"
+        )
+
+    with delivery_transaction():
+
+        # Preserve the repository's configured default
+        # path unless an alternative path is supplied.
+        def persist_order(record):
+            if order_path is None:
+                return update_order(record)
+
+            return update_order(
+                record,
+                path=order_path,
+            )
+
+        # Persist the updated order before attempting
+        # to persist its associated delivery.
+        updated_order = persist_order(order)
+
+        if updated_order is None:
+            raise ResourceNotFoundError(
+                "Order not found"
+            )
+
+        try:
+
+            updated_delivery = update_delivery(
+                delivery,
+                path=delivery_path,
+            )
+
+            if updated_delivery is None:
+                raise ResourceNotFoundError(
+                    "Delivery not found"
+                )
+
+        except Exception:
+
+            # Restore the original order if the delivery
+            # update could not be completed.
+            try:
+
+                restored_order = persist_order(
+                    original_order
+                )
+
+                if restored_order is None:
+                    raise RuntimeError(
+                        "Original order could not be restored"
+                    )
+
+            except Exception as recovery_error:
+                raise RuntimeError(
+                    "Delivery update failed and order "
+                    "recovery was unsuccessful"
+                ) from recovery_error
+
+            # Recovery succeeded. Propagate the original
+            # delivery persistence error to the caller.
+            raise
+
+        return updated_delivery

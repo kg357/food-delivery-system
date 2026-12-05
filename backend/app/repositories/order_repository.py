@@ -17,15 +17,23 @@ The repository handles storage and retrieval without
 performing checkout calculations, order validation,
 authorization, or HTTP request handling.
 
+Order and delivery repositories share storage synchronization
+to support coordinated order and delivery updates.
+
 Optional storage paths allow tests to use isolated JSON
 files without modifying the application's development data.
 """
 
 
 import json
+
 from pathlib import Path
 
 from app.core.config import ORDERS_FILE
+from app.core.persistence import (
+    atomic_write_json,
+    storage_transaction,
+)
 
 
 # ============================================================
@@ -45,10 +53,14 @@ def load_orders(path: Path = ORDERS_FILE) -> list:
     Raises:
         FileNotFoundError: If the storage file does not exist.
         json.JSONDecodeError: If the file contains invalid JSON.
+
+    Storage synchronization prevents reads from interfering
+    with coordinated order and delivery updates.
     """
 
-    with path.open(encoding="utf-8") as file:
-        return json.load(file)
+    with storage_transaction():
+        with path.open(encoding="utf-8") as file:
+            return json.load(file)
 
 
 def save_orders(
@@ -65,14 +77,17 @@ def save_orders(
     This operation replaces the contents of the existing
     storage file with the supplied collection.
 
-    The caller is responsible for ensuring that the records
+    Atomic file replacement protects existing records
+    against incomplete serialization or writing.
+
+    The caller is responsible for ensuring that records
     contain valid, JSON-serializable order information.
     """
 
-    # Indentation keeps stored records human-readable
-    # during development and debugging.
-    with path.open("w", encoding="utf-8") as file:
-        json.dump(orders, file, indent=4)
+    atomic_write_json(
+        path,
+        orders,
+    )
 
 
 # ============================================================
@@ -97,19 +112,24 @@ def create_order(
     item information, and calculated prices must be supplied
     by the caller.
 
-    The repository does not generate or validate these values.
+    Loading, modification, and persistence occur within
+    the same synchronized operation.
     """
 
-    # Load existing orders so that historical records are
-    # preserved when the updated collection is saved.
-    orders = load_orders(path)
+    with storage_transaction():
 
-    orders.append(order)
+        # Preserve existing orders when appending
+        # the newly created order.
+        orders = load_orders(path)
 
-    # Persist the complete updated order collection.
-    save_orders(orders, path)
+        orders.append(order)
 
-    return order
+        save_orders(
+            orders,
+            path,
+        )
+
+        return order
 
 
 # ============================================================
@@ -129,7 +149,7 @@ def load_order_by_id(
 
     Returns:
         The matching order dictionary if found.
-        None if no matching order exists.
+        Otherwise, None.
 
     This operation does not verify whether the requesting
     user is authorized to access the order.
@@ -171,7 +191,6 @@ def load_orders_by_customer(
 
     orders = load_orders(path)
 
-    # Include only orders associated with the requested customer.
     return [
         order
         for order in orders
@@ -180,6 +199,51 @@ def load_orders_by_customer(
 
 
 # ============================================================
+# Order Updates
+# ============================================================
+
+def update_order(
+    order: dict,
+    path: Path = ORDERS_FILE,
+) -> dict | None:
+    """
+    Replace an existing order record.
+
+    Args:
+        order: Complete updated order dictionary.
+        path: Location of the orders JSON file.
+
+    Returns:
+        The updated order dictionary if found.
+        Otherwise, None.
+
+    The caller must validate order status transitions,
+    ownership, pricing, and other business requirements
+    before persisting an updated record.
+
+    Loading, modification, and persistence occur within
+    the same synchronized operation.
+    """
+
+    with storage_transaction():
+        orders = load_orders(path)
+
+        for index, existing in enumerate(orders):
+
+            if existing["id"] == order["id"]:
+
+                # Replace only the matching order while
+                # preserving unrelated order records.
+                orders[index] = order
+
+                save_orders(
+                    orders,
+                    path,
+                )
+
+                return order
+
+        return None
 # Restaurant Order Retrieval
 # ============================================================
 
