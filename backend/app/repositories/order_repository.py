@@ -9,6 +9,7 @@ The order repository is responsible for:
     - Retrieving all orders associated with a customer.
     - Retrieving all orders associated with a restaurant.
     - Updating the status of a stored order.
+    - Updating existing order records.
 
 Orders are associated with customers and restaurants through
 their customer_id and restaurant_id fields.
@@ -199,51 +200,6 @@ def load_orders_by_customer(
 
 
 # ============================================================
-# Order Updates
-# ============================================================
-
-def update_order(
-    order: dict,
-    path: Path = ORDERS_FILE,
-) -> dict | None:
-    """
-    Replace an existing order record.
-
-    Args:
-        order: Complete updated order dictionary.
-        path: Location of the orders JSON file.
-
-    Returns:
-        The updated order dictionary if found.
-        Otherwise, None.
-
-    The caller must validate order status transitions,
-    ownership, pricing, and other business requirements
-    before persisting an updated record.
-
-    Loading, modification, and persistence occur within
-    the same synchronized operation.
-    """
-
-    with storage_transaction():
-        orders = load_orders(path)
-
-        for index, existing in enumerate(orders):
-
-            if existing["id"] == order["id"]:
-
-                # Replace only the matching order while
-                # preserving unrelated order records.
-                orders[index] = order
-
-                save_orders(
-                    orders,
-                    path,
-                )
-
-                return order
-
-        return None
 # Restaurant Order Retrieval
 # ============================================================
 
@@ -313,3 +269,51 @@ def update_order_status(
 
     return None
 
+
+
+# ============================================================
+# Order Updates
+# ============================================================
+
+def update_order(
+    order: dict,
+    path: Path = ORDERS_FILE,
+) -> dict | None:
+    """
+    Replace an existing order record.
+
+    Args:
+        order: Complete updated order dictionary.
+        path: Location of the orders JSON file.
+
+    Returns:
+        The updated order dictionary if found.
+        Otherwise, None.
+
+    The caller must validate order status transitions,
+    ownership, pricing, and other business requirements
+    before persisting an updated record.
+
+    Loading, modification, and persistence occur within
+    the same synchronized operation.
+    """
+
+    with storage_transaction():
+        orders = load_orders(path)
+
+        for index, existing in enumerate(orders):
+
+            if existing["id"] == order["id"]:
+
+                # Replace only the matching order while
+                # preserving unrelated order records.
+                orders[index] = order
+
+                save_orders(
+                    orders,
+                    path,
+                )
+
+                return order
+
+        return None

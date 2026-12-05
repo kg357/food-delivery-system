@@ -178,68 +178,6 @@ def order_status(
     return {"id": order["id"], "status": order["status"]}
 
 
-
-# ============================================================
-# Order Delivery Retrieval
-# ============================================================
-
-@router.get(
-    "/orders/{order_id}/deliveries",
-    response_model=list[Delivery],
-    status_code=status.HTTP_200_OK,
-)
-def order_deliveries(
-    order_id: str,
-    user: dict = Depends(  # noqa: B008
-        require_role(
-            CUSTOMER,
-            ADMIN,
-            RESTAURANT_OWNER,
-        )
-    ),
-) -> list[dict]:
-    """
-    Retrieve deliveries associated with an order.
-
-    Args:
-        order_id: Identifier of the associated order.
-        user: Authenticated account information.
-
-    Returns:
-        All deliveries associated with the requested
-        order, sorted from newest to oldest.
-
-        An empty collection if the order does not
-        have any associated deliveries.
-
-    HTTP Responses:
-        200: Associated deliveries were successfully
-            retrieved.
-        401: Authentication credentials are missing
-            or invalid.
-        403: The account is inactive or does not have
-            permission to access the order's deliveries.
-        404: The associated order does not exist.
-
-    Customers may retrieve deliveries associated with
-    their own orders.
-
-    Restaurant owners may retrieve deliveries associated
-    with restaurants that they own.
-
-    Administrators may retrieve deliveries associated
-    with any order.
-
-    Ownership validation and delivery retrieval are
-    delegated to the delivery service.
-    """
-
-    return get_order_deliveries(
-        order_id=order_id,
-        user=user,
-    )
-
-
 # ============================================================
 # Order Status Updates
 # ============================================================
@@ -419,6 +357,68 @@ def restaurant_orders(
         )
 
     return get_orders_by_restaurant(restaurant_id)
+
+
+
+# ============================================================
+# Order Delivery Retrieval
+# ============================================================
+
+@router.get(
+    "/orders/{order_id}/deliveries",
+    response_model=list[Delivery],
+    status_code=status.HTTP_200_OK,
+)
+def order_deliveries(
+    order_id: str,
+    user: dict = Depends(  # noqa: B008
+        require_role(
+            CUSTOMER,
+            ADMIN,
+            RESTAURANT_OWNER,
+        )
+    ),
+) -> list[dict]:
+    """
+    Retrieve deliveries associated with an order.
+
+    Args:
+        order_id: Identifier of the associated order.
+        user: Authenticated account information.
+
+    Returns:
+        All deliveries associated with the requested
+        order, sorted from newest to oldest.
+
+        An empty collection if the order does not
+        have any associated deliveries.
+
+    HTTP Responses:
+        200: Associated deliveries were successfully
+            retrieved.
+        401: Authentication credentials are missing
+            or invalid.
+        403: The account is inactive or does not have
+            permission to access the order's deliveries.
+        404: The associated order does not exist.
+
+    Customers may retrieve deliveries associated with
+    their own orders.
+
+    Restaurant owners may retrieve deliveries associated
+    with restaurants that they own.
+
+    Administrators may retrieve deliveries associated
+    with any order.
+
+    Ownership validation and delivery retrieval are
+    delegated to the delivery service.
+    """
+
+    return get_order_deliveries(
+        order_id=order_id,
+        user=user,
+    )
 
 
 # ============================================================

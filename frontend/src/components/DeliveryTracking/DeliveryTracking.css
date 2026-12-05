@@ -1,0 +1,392 @@
+
+/*
+ * Customer delivery tracking component.
+ *
+ * Includes current delivery information, lifecycle
+ * progression, timestamps, historical records, and
+ * retrieval states.
+ */
+
+
+/* ============================================================
+   Tracking Container
+   ============================================================ */
+
+.delivery-tracking {
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+
+    background: #ffffff;
+    color: #1f2937;
+
+    text-align: left;
+}
+
+
+/* ============================================================
+   Tracking Header
+   ============================================================ */
+
+.delivery-tracking-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.delivery-tracking-header h2 {
+    margin: 0;
+    font-size: 1.25rem;
+}
+
+.delivery-tracking-refresh {
+    padding: 0.45rem 0.8rem;
+
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+
+    background: #ffffff;
+    color: #374151;
+
+    font-size: 0.85rem;
+    font-weight: 500;
+
+    cursor: pointer;
+}
+
+.delivery-tracking-refresh:hover:not(:disabled) {
+    background: #f3f4f6;
+}
+
+.delivery-tracking-refresh:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.delivery-tracking-refresh:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 3px;
+}
+
+
+/* ============================================================
+   Current Delivery Status
+   ============================================================ */
+
+.delivery-tracking-status {
+    margin-bottom: 1.25rem;
+}
+
+.delivery-tracking-status p {
+    margin: 0.75rem 0 0;
+
+    color: #4b5563;
+    line-height: 1.5;
+}
+
+
+/* ============================================================
+   Delivery Lifecycle Progress
+   ============================================================ */
+
+.delivery-progress {
+    display: flex;
+
+    padding: 0;
+    margin: 1.5rem 0;
+
+    list-style: none;
+}
+
+.delivery-progress-stage {
+    position: relative;
+
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+
+    min-width: 0;
+
+    gap: 0.5rem;
+    text-align: center;
+}
+
+
+/* Connecting line between lifecycle stages. */
+
+.delivery-progress-stage:not(:last-child)::after {
+    position: absolute;
+
+    top: 15px;
+    left: 50%;
+
+    width: 100%;
+    height: 2px;
+
+    background: #d1d5db;
+
+    content: "";
+}
+
+.delivery-progress-stage.delivery-progress-completed::after {
+    background: #16a34a;
+}
+
+
+/* ============================================================
+   Progress Markers
+   ============================================================ */
+
+.delivery-progress-marker {
+    position: relative;
+    z-index: 1;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 32px;
+    height: 32px;
+
+    box-sizing: border-box;
+
+    border: 2px solid #d1d5db;
+    border-radius: 50%;
+
+    background: #ffffff;
+    color: #6b7280;
+
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.delivery-progress-completed .delivery-progress-marker {
+    border-color: #16a34a;
+
+    background: #16a34a;
+    color: #ffffff;
+}
+
+.delivery-progress-current .delivery-progress-marker {
+    border-color: #0891b2;
+
+    background: #cffafe;
+    color: #155e75;
+}
+
+
+/* ============================================================
+   Progress Labels
+   ============================================================ */
+
+.delivery-progress-label {
+    padding: 0 0.2rem;
+
+    font-size: 0.8rem;
+    line-height: 1.35;
+    color: #6b7280;
+}
+
+.delivery-progress-completed .delivery-progress-label {
+    color: #166534;
+}
+
+.delivery-progress-current .delivery-progress-label {
+    color: #155e75;
+    font-weight: 700;
+}
+
+
+/* ============================================================
+   Delivery Timestamps
+   ============================================================ */
+
+.delivery-tracking-timestamps {
+    margin: 1.25rem 0 0;
+}
+
+.delivery-tracking-timestamps:empty {
+    display: none;
+}
+
+.delivery-tracking-timestamps div {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+
+    gap: 0.5rem;
+    padding: 0.65rem 0;
+
+    border-top: 1px solid #e5e7eb;
+
+    font-size: 0.85rem;
+}
+
+.delivery-tracking-timestamps dt {
+    color: #6b7280;
+}
+
+.delivery-tracking-timestamps dd {
+    margin: 0;
+    font-weight: 500;
+}
+
+
+/* ============================================================
+   Historical Delivery Records
+   ============================================================ */
+
+.delivery-history {
+    padding-top: 1.25rem;
+    margin-top: 1rem;
+
+    border-top: 1px solid #e5e7eb;
+}
+
+.delivery-history h3 {
+    margin: 0 0 0.75rem;
+
+    font-size: 1rem;
+}
+
+.delivery-history-list {
+    display: flex;
+    flex-direction: column;
+
+    gap: 0.75rem;
+
+    padding: 0;
+    margin: 0;
+
+    list-style: none;
+}
+
+.delivery-history-record {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+
+    gap: 0.75rem;
+    padding: 0.8rem;
+
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+
+    background: #f9fafb;
+}
+
+.delivery-history-details {
+    flex: 1;
+
+    font-size: 0.85rem;
+}
+
+.delivery-history-details p {
+    margin: 0.3rem 0 0;
+
+    font-size: 0.8rem;
+    color: #6b7280;
+}
+
+
+/* ============================================================
+   Empty and Error States
+   ============================================================ */
+
+.delivery-tracking-empty {
+    padding: 1rem;
+
+    border: 1px dashed #d1d5db;
+    border-radius: 8px;
+
+    background: #f9fafb;
+}
+
+.delivery-tracking-empty h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+}
+
+.delivery-tracking-empty p {
+    margin: 0;
+
+    color: #6b7280;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.delivery-tracking-error {
+    padding: 0.75rem;
+
+    border: 1px solid #fecaca;
+    border-radius: 6px;
+
+    background: #fef2f2;
+    color: #991b1b;
+
+    font-size: 0.9rem;
+}
+
+.delivery-tracking-stale {
+    color: #92400e;
+
+    font-size: 0.85rem;
+}
+
+
+/* ============================================================
+   Accessibility Utilities
+   ============================================================ */
+
+.delivery-visually-hidden {
+    position: absolute;
+
+    width: 1px;
+    height: 1px;
+
+    padding: 0;
+    margin: -1px;
+
+    overflow: hidden;
+    white-space: nowrap;
+
+    clip-path: inset(50%);
+    border: 0;
+}
+
+
+/* ============================================================
+   Responsive Presentation
+   ============================================================ */
+
+@media (max-width: 480px) {
+
+    .delivery-tracking {
+        padding: 1rem;
+    }
+
+    .delivery-tracking-header {
+        gap: 0.75rem;
+    }
+
+    .delivery-progress-label {
+        font-size: 0.7rem;
+    }
+
+    .delivery-history-record {
+        flex-direction: column;
+    }
+
+    .delivery-tracking-timestamps div {
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+}

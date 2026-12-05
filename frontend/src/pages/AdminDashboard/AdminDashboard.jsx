@@ -1,150 +1,242 @@
-import { useEffect, useState } from "react";
-import "./AdminDashboard.css";
+
+/**
+ * Administrator dashboard.
+ *
+ * This page provides:
+ *     - Retrieval of the restaurant collection.
+ *     - Administrator navigation to restaurant orders.
+ *     - Access to staff delivery management functionality.
+ *     - Loading, refresh, empty, and error states.
+ *
+ * Administrators may access restaurant orders across
+ * the application rather than being restricted to
+ * restaurants owned by their own account.
+ *
+ * Restaurant order and delivery authorization remain
+ * the responsibility of the backend.
+ */
+
 
 import {
-    getRevenueReport,
-    getMenuItemReport,
-    getOrderStatusReport,
-} from "../../api/reports";
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
 
-import LogoutButton from "../../components/LogoutButton/LogoutButton";
+import { Link } from "react-router-dom";
 
+import { getRestaurants } from "../../api/restaurants";
+
+import LogoutButton from
+    "../../components/LogoutButton/LogoutButton";
+
+// Reuse the existing restaurant dashboard styling
+// to maintain visual consistency between staff roles.
+import "../OwnerDashboard/OwnerDashboard.css";
+import BusinessReports from "./BusinessReports";
+
+
+// ============================================================
+// Administrator Dashboard
+// ============================================================
+
+/**
+ * Display restaurants available for administrative
+ * order and delivery management.
+ */
 function AdminDashboard() {
-    const [revenue, setRevenue] = useState([]);
-    const [menuItems, setMenuItems] = useState([]);
-    const [orderStatuses, setOrderStatuses] = useState([]);
+
+    const [restaurants, setRestaurants] = useState([]);
+
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
 
-    useEffect(() => {
-        let active = true;
+    const requestId = useRef(0);
 
-        async function loadReports() {
-            try {
-                const revenueData = await getRevenueReport();
-                const menuItemData = await getMenuItemReport();
-                const orderStatusData = await getOrderStatusReport();
 
-                if (active) {
-                    setRevenue(revenueData.restaurants);
-                    setMenuItems(menuItemData.items);
-                    setOrderStatuses(orderStatusData.status_counts);
-                }
-            } catch (err) {
-                if (active) {
-                    setError(err.message);
-                }
-            } finally {
-                if (active) {
-                    setLoading(false);
-                }
+    // ========================================================
+    // Restaurant Retrieval
+    // ========================================================
+
+    const loadRestaurants = useCallback(async () => {
+
+        const currentRequest = ++requestId.current;
+
+        setLoading(true);
+        setError("");
+
+        try {
+
+            const data = await getRestaurants();
+
+            if (
+                currentRequest === requestId.current
+            ) {
+                setRestaurants(data);
+            }
+
+        } catch (err) {
+
+            if (
+                currentRequest === requestId.current
+            ) {
+                setError(err.message);
+            }
+
+        } finally {
+
+            if (
+                currentRequest === requestId.current
+            ) {
+                setLoading(false);
             }
         }
 
-        loadReports();
-
-        return () => {
-            active = false;
-        };
     }, []);
 
+
+    // ========================================================
+    // Initial Restaurant Loading
+    // ========================================================
+
+    useEffect(() => {
+
+        loadRestaurants();
+
+        return () => {
+
+            // Ignore outstanding requests after the
+            // administrator leaves the dashboard.
+            requestId.current += 1;
+        };
+
+    }, [loadRestaurants]);
+
+
+    // ========================================================
+    // Administrator Dashboard Presentation
+    // ========================================================
+
     return (
-        <main className="admin-dashboard">
-            <LogoutButton />
+        <main className="owner-page">
 
-            <h1>Administrator Dashboard</h1>
-            <p>View business reports and order statistics.</p>
 
-            {loading && <p>Loading reports...</p>}
+            {/* Dashboard header */}
+            <header className="owner-header">
 
-            {error && <p role="alert">{error}</p>}
+                <div>
 
-            {!loading && !error && (
-                <>
-                    <section>
-                        <h2>Revenue by Restaurant</h2>
+                    <LogoutButton />
 
-                        {revenue.length === 0 ? (
-                            <p>No revenue data available.</p>
-                        ) : (
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Restaurant ID</th>
-                                        <th>Restaurant</th>
-                                        <th>Revenue</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {revenue.map((restaurant) => (
-                                        <tr key={restaurant.restaurant_id}>
-                                            <td>{restaurant.restaurant_id}</td>
-                                            <td>{restaurant.restaurant_name}</td>
-                                            <td>${restaurant.revenue.toFixed(2)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        )}
-                    </section>
+                    <h1>Administrator Dashboard</h1>
 
-                    <section>
-                        <h2>Most Ordered Menu Items</h2>
+                    <p>
+                        Manage restaurant orders and deliveries.
+                    </p>
 
-                        {menuItems.length === 0 ? (
-                            <p>No menu item data available.</p>
-                        ) : (
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Rank</th>
-                                        <th>Menu Item</th>
-                                        <th>Restaurant ID</th>
-                                        <th>Quantity Ordered</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {menuItems.map((item, index) => (
-                                        <tr key={`${item.restaurant_id}-${item.item_id}`}>
-                                            <td>{index + 1}</td>
-                                            <td>{item.item_name}</td>
-                                            <td>{item.restaurant_id}</td>
-                                            <td>{item.quantity_ordered}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        )}
-                    </section>
+                </div>
 
-                    <section>
-                        <h2>Order Statistics</h2>
+                <button
+                    type="button"
+                    className="owner-primary-button"
+                    onClick={loadRestaurants}
+                    disabled={loading}
+                >
+                    {loading
+                        ? "Refreshing..."
+                        : "Refresh restaurants"}
+                </button>
 
-                        {orderStatuses.length === 0 ? (
-                            <p>No order statistics available.</p>
-                        ) : (
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Order Status</th>
-                                        <th>Count</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {orderStatuses.map((order) => (
-                                        <tr key={order.status}>
-                                            <td>{order.status}</td>
-                                            <td>{order.count}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        )}
-                    </section>
-                </>
+            </header>
+
+
+            {/* Restaurant collection heading */}
+            <h2>Restaurants</h2>
+
+            <p>
+                Select a restaurant to manage its
+                orders and associated deliveries.
+            </p>
+
+
+            {/* Loading state */}
+            {loading && (
+                <p role="status">
+                    Loading restaurants...
+                </p>
             )}
+
+
+            {/* Retrieval error */}
+            {error && (
+                <p role="alert">
+                    {error}
+                </p>
+            )}
+
+
+            {/* Empty restaurant collection */}
+            {!loading
+                && !error
+                && restaurants.length === 0 && (
+                    <section className="owner-empty">
+
+                        <h2>No restaurants available</h2>
+
+                        <p>
+                            Restaurants will appear here
+                            once they have been registered.
+                        </p>
+
+                    </section>
+                )}
+
+
+            {/* Available restaurants */}
+            {!loading
+                && !error
+                && restaurants.length > 0 && (
+                    <div className="owner-grid">
+
+                        {restaurants.map((restaurant) => (
+                            <article
+                                className="owner-card"
+                                key={restaurant.id}
+                            >
+
+                                <h2>{restaurant.name}</h2>
+
+                                <p>{restaurant.cuisine}</p>
+
+                                <p>{restaurant.address}</p>
+
+                                {restaurant.rating != null && (
+                                    <p>
+                                        Rating: {restaurant.rating}
+                                    </p>
+                                )}
+
+                                <Link
+                                    to={
+                                        `/admin/restaurants/` +
+                                        `${encodeURIComponent(restaurant.id)}` +
+                                        `/orders`
+                                    }
+                                >
+                                    Manage Orders and Deliveries →
+                                </Link>
+
+                            </article>
+                        ))}
+
+                    </div>
+                )}
+
+            <BusinessReports />
         </main>
     );
 }
+
 
 export default AdminDashboard;
