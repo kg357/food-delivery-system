@@ -99,6 +99,19 @@ export async function getOrderHistory() {
     );
 }
 
+// Cancel one of the signed-in customer's orders.
+//
+// The backend decides whether the order can still be cancelled
+// and returns an error message if it cannot.
+export async function cancelOrder(orderId) {
+    return orderRequest(
+        `/orders/${encodeURIComponent(orderId)}/cancel`,
+        {
+            method: "POST",
+        }
+    );
+}
+
 // Retrieve the orders placed with a restaurant.
 //
 // Only the restaurant's owner or an admin may do this.

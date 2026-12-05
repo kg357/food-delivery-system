@@ -147,3 +147,8 @@
     opacity: 0.6;
     cursor: not-allowed;
 }
+
+.order-history-cancel-error {
+    color: #b91c1c;
+    margin: 12px 0 0;
+}

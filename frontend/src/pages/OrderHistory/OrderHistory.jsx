@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { getOrderHistory } from "../../api/orders";
+import { cancelOrder, getOrderHistory } from "../../api/orders";
 import OrderStatusBadge from "../../components/OrderStatusBadge/OrderStatusBadge";
 import { canCancelOrder } from "../../utils/orderStatus";
 
@@ -16,6 +16,8 @@ function OrderHistory() {
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [cancellingId, setCancellingId] = useState(null);
+    const [cancelErrors, setCancelErrors] = useState({});
 
     useEffect(() => {
         let active = true;
@@ -44,6 +46,36 @@ function OrderHistory() {
             active = false;
         };
     }, []);
+
+    // Cancel an order, then show its new status in the list.
+    // If the backend refuses, the reason is shown on that order.
+    async function handleCancel(orderId) {
+        setCancellingId(orderId);
+
+        setCancelErrors((current) => ({
+            ...current,
+            [orderId]: "",
+        }));
+
+        try {
+            const result = await cancelOrder(orderId);
+
+            setOrders((current) =>
+                current.map((order) =>
+                    order.id === orderId
+                        ? { ...order, status: result.status }
+                        : order
+                )
+            );
+        } catch (err) {
+            setCancelErrors((current) => ({
+                ...current,
+                [orderId]: err.message,
+            }));
+        } finally {
+            setCancellingId(null);
+        }
+    }
 
     if (loading) {
         return (
@@ -159,11 +191,28 @@ function OrderHistory() {
                                         <button
                                             type="button"
                                             className="order-history-cancel"
+                                            disabled={
+                                                cancellingId === order.id
+                                            }
+                                            onClick={() =>
+                                                handleCancel(order.id)
+                                            }
                                         >
-                                            Cancel Order
+                                            {cancellingId === order.id
+                                                ? "Cancelling..."
+                                                : "Cancel Order"}
                                         </button>
                                     )}
                                 </div>
+
+                                {cancelErrors[order.id] && (
+                                    <p
+                                        className="order-history-cancel-error"
+                                        role="alert"
+                                    >
+                                        {cancelErrors[order.id]}
+                                    </p>
+                                )}
                             </article>
                         );
                     })}
