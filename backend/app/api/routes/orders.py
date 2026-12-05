@@ -11,6 +11,9 @@ Available endpoints:
 
     GET /customers/{customer_id}/orders:
         Retrieve all orders associated with a customer.
+    
+    GET /orders/{order_id}/deliveries:
+        Retrieve deliveries associated with an order.
 
 Both endpoints require authentication with the customer role.
 
@@ -18,21 +21,33 @@ Customers may retrieve only their own orders and order
 histories. Ownership checks are performed within the route
 handlers using the authenticated user's identifier.
 
-Order retrieval is delegated to the order service, while
-persistent storage is handled by the order repository.
+Individual order retrieval, order status retrieval, and
+customer order histories require customer authentication.
 
-Order creation is handled separately by the checkout routes.
+Order delivery retrieval is available to customers,
+restaurant owners, and administrators, subject to
+resource-specific ownership requirements.
 """
 
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.dependencies import CUSTOMER, require_role
+from app.api.dependencies import (
+    ADMIN,
+    CUSTOMER,
+    RESTAURANT_OWNER,
+    require_role,
+)
 from app.schemas.order import OrderStatusResponse
 from app.services.order_service import (
     get_order,
     get_order_status,
     get_orders_by_customer,
+)
+from app.schemas.delivery import Delivery
+
+from app.services.delivery_service import (
+    get_order_deliveries,
 )
 
 
@@ -149,6 +164,68 @@ def order_status(
         )
 
     return {"id": order["id"], "status": order["status"]}
+
+
+
+# ============================================================
+# Order Delivery Retrieval
+# ============================================================
+
+@router.get(
+    "/orders/{order_id}/deliveries",
+    response_model=list[Delivery],
+    status_code=status.HTTP_200_OK,
+)
+def order_deliveries(
+    order_id: str,
+    user: dict = Depends(  # noqa: B008
+        require_role(
+            CUSTOMER,
+            ADMIN,
+            RESTAURANT_OWNER,
+        )
+    ),
+) -> list[dict]:
+    """
+    Retrieve deliveries associated with an order.
+
+    Args:
+        order_id: Identifier of the associated order.
+        user: Authenticated account information.
+
+    Returns:
+        All deliveries associated with the requested
+        order, sorted from newest to oldest.
+
+        An empty collection if the order does not
+        have any associated deliveries.
+
+    HTTP Responses:
+        200: Associated deliveries were successfully
+            retrieved.
+        401: Authentication credentials are missing
+            or invalid.
+        403: The account is inactive or does not have
+            permission to access the order's deliveries.
+        404: The associated order does not exist.
+
+    Customers may retrieve deliveries associated with
+    their own orders.
+
+    Restaurant owners may retrieve deliveries associated
+    with restaurants that they own.
+
+    Administrators may retrieve deliveries associated
+    with any order.
+
+    Ownership validation and delivery retrieval are
+    delegated to the delivery service.
+    """
+
+    return get_order_deliveries(
+        order_id=order_id,
+        user=user,
+    )
 
 
 # ============================================================

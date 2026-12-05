@@ -15,15 +15,26 @@ Available endpoints:
     
     GET /deliveries/drivers:
         Retrieve drivers eligible for delivery assignment.
+    
+    GET /deliveries/{delivery_id}:
+        Retrieve an individual delivery.
+    
+    PATCH /deliveries/{delivery_id}:
+        Update a delivery's lifecycle status.
 
-Delivery management requires an authenticated administrator
-or restaurant owner.
+Delivery creation and driver assignment require an
+authenticated administrator or restaurant owner.
 
-Restaurant owners may manage deliveries only for orders
+Delivery retrieval is available to authenticated customers,
+restaurant owners, and administrators.
+
+Customers may retrieve deliveries associated with their
+own orders. Restaurant owners may access deliveries
 associated with restaurants that they own.
 
-Business-level validation and persistence are delegated
-to the delivery service and repository layers.
+Business-level validation, resource ownership, and
+persistence are delegated to the service and repository
+layers.
 """
 
 
@@ -37,6 +48,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.dependencies import (
     ADMIN,
+    CUSTOMER,
     RESTAURANT_OWNER,
     require_role,
 )
@@ -50,13 +62,16 @@ from app.core.exceptions import (
 from app.schemas.delivery import (
     Delivery,
     DeliveryCreate,
+    DeliveryStatusUpdate,
     DriverAssignment,
     DriverSummary,
 )
 from app.services.delivery_service import (
     assign_driver,
     create_delivery,
+    get_delivery_details,
     get_eligible_drivers,
+    update_delivery_status,
 )
 
 
@@ -219,6 +234,126 @@ def eligible_drivers(
     return get_eligible_drivers(user)
 
 
+
+# ============================================================
+# Individual Delivery Retrieval
+# ============================================================
+
+@router.get(
+    "/{delivery_id}",
+    response_model=Delivery,
+    status_code=status.HTTP_200_OK,
+)
+def delivery_details(
+    delivery_id: str,
+    user: dict = Depends(  # noqa: B008
+        require_role(
+            CUSTOMER,
+            ADMIN,
+            RESTAURANT_OWNER,
+        )
+    ),
+) -> dict:
+    """
+    Retrieve an individual delivery.
+
+    Args:
+        delivery_id: Identifier of the requested delivery.
+        user: Authenticated account information.
+
+    Returns:
+        The requested delivery record.
+
+    HTTP Responses:
+        200: The delivery was successfully retrieved.
+        401: Authentication credentials are missing
+            or invalid.
+        403: The account is inactive or does not have
+            permission to access the delivery.
+        404: The delivery or its associated order
+            does not exist.
+
+    Customers may retrieve deliveries associated with
+    their own orders.
+
+    Restaurant owners may retrieve deliveries associated
+    with restaurants that they own.
+
+    Administrators may retrieve any delivery.
+
+    Resource-specific ownership requirements are
+    verified by the delivery service.
+    """
+
+    return get_delivery_details(
+        delivery_id=delivery_id,
+        user=user,
+    )
+
+
+# ============================================================
+# Order Delivery Retrieval
+# ============================================================
+
+def get_order_deliveries(
+    order_id: str,
+    user: dict,
+) -> list[dict]:
+    """
+    Retrieve all deliveries associated with an accessible order.
+
+    Args:
+        order_id: Identifier of the associated order.
+        user: Authenticated account information.
+
+    Returns:
+        A collection of delivery dictionaries associated
+        with the requested order.
+
+        An empty collection if the order does not have
+        any associated deliveries.
+
+    Raises:
+        PermissionDeniedError: If the user does not have
+            permission to retrieve the order's deliveries.
+        ResourceNotFoundError: If the order does not exist.
+
+    Both active and historical deliveries are included.
+
+    Records are returned from newest to oldest according
+    to their creation timestamps.
+
+    Authorization is verified before retrieving the
+    associated delivery collection.
+    """
+
+    require_delivery_reader(user)
+
+    with delivery_transaction():
+        order = get_delivery_order(order_id)
+
+        require_order_delivery_access(
+            order,
+            user,
+        )
+
+        deliveries = load_deliveries_by_order(
+            order_id
+        )
+
+        # Parse stored timestamps before sorting so that
+        # equivalent UTC representations and timezone
+        # offsets are ordered chronologically.
+        return sorted(
+            deliveries,
+            key=lambda delivery: (
+                Delivery(**delivery).created_at,
+                delivery["id"],
+            ),
+            reverse=True,
+        )
+
+
 # ============================================================
 # Driver Assignment
 # ============================================================
@@ -276,3 +411,65 @@ def assign(
         driver_id=request.driver_id,
         user=user,
     )
+
+
+# ============================================================
+# Delivery Status Updates
+# ============================================================
+
+@router.patch(
+    "/{delivery_id}",
+    response_model=Delivery,
+    status_code=status.HTTP_200_OK,
+)
+def change_delivery_status(
+    delivery_id: str,
+    request: DeliveryStatusUpdate,
+    user: dict = Depends(  # noqa: B008
+        require_role(ADMIN, RESTAURANT_OWNER)
+    ),
+) -> dict:
+    """
+    Update an existing delivery's lifecycle status.
+
+    Args:
+        delivery_id: Identifier of the delivery to modify.
+        request: Validated delivery status update request.
+        user: Authenticated staff account information.
+
+    Returns:
+        The updated delivery record.
+
+    HTTP Responses:
+        200: The delivery status was successfully updated.
+        400: The requested transition or associated
+            resources are ineligible.
+        401: Authentication credentials are missing
+            or invalid.
+        403: The account is inactive, does not have an
+            authorized role, or does not own the
+            associated restaurant.
+        404: A required delivery, order, or driver
+            record does not exist.
+        409: The assigned driver already has another
+            dispatched delivery.
+        422: The request contains an invalid status or
+            unsupported request fields.
+
+    Supported operations include dispatching, completing,
+    and cancelling deliveries.
+
+    Driver assignments must use the dedicated driver
+    assignment endpoint.
+
+    Delivery transition validation, resource ownership,
+    order synchronization, and persistence are delegated
+    to the delivery service.
+    """
+
+    return update_delivery_status(
+        delivery_id=delivery_id,
+        new_status=request.status,
+        user=user,
+    )
+
