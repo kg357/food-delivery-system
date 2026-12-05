@@ -27,12 +27,18 @@ Order creation is handled separately by the checkout routes.
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.dependencies import CUSTOMER, require_role
-from app.schemas.order import OrderStatusResponse
+from app.api.dependencies import (
+    ADMIN,
+    CUSTOMER,
+    RESTAURANT_OWNER,
+    require_role,
+)
+from app.schemas.order import OrderStatusResponse, OrderStatusUpdate
 from app.services.order_service import (
     get_order,
     get_order_status,
     get_orders_by_customer,
+    update_order_status,
 )
 
 
@@ -149,6 +155,50 @@ def order_status(
         )
 
     return {"id": order["id"], "status": order["status"]}
+
+
+# ============================================================
+# Order Status Updates
+# ============================================================
+
+@router.patch(
+    "/orders/{order_id}/status",
+    response_model=OrderStatusResponse,
+)
+def change_order_status(
+    order_id: str,
+    update: OrderStatusUpdate,
+    user: dict = Depends(  # noqa: B008
+        require_role(RESTAURANT_OWNER, ADMIN)
+    ),
+):
+    """
+    Change the status of an order.
+
+    Args:
+        order_id: Unique identifier of the order to update.
+        update: The requested new status.
+        user: Authenticated staff member's account information.
+
+    Returns:
+        The order's identifier and its new status.
+
+    HTTP Responses:
+        200: The status was changed.
+        401: Authentication credentials are missing or invalid.
+        403: The user is not a restaurant owner or admin.
+        404: The requested order does not exist.
+        422: The requested status is not a supported status.
+    """
+
+    try:
+        return update_order_status(order_id, update.status)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
 
 
 # ============================================================
