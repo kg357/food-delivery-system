@@ -599,3 +599,92 @@ def test_concurrent_order_creation_and_update(
         *original[1:],
         created,
     ]
+# Status Updates and Restaurant Orders
+# ============================================================
+
+def make_stored_order(order_id, restaurant_id=1, status="placed"):
+    """
+    Build a stored order record for the tests below.
+    """
+
+    return {
+        "id": order_id,
+        "customer_id": "customer-1",
+        "restaurant_id": restaurant_id,
+        "items": [],
+        "subtotal": 10.0,
+        "total": 10.0,
+        "status": status,
+    }
+
+
+def write_stored_orders(path, orders):
+    path.write_text(json.dumps(orders), encoding="utf-8")
+
+
+def test_update_order_status_changes_only_the_status(tmp_path):
+    from app.repositories.order_repository import update_order_status
+
+    path = tmp_path / "orders.json"
+    original = make_stored_order("order-1")
+    write_stored_orders(path, [original, make_stored_order("order-2")])
+
+    result = update_order_status("order-1", "confirmed", path=path)
+
+    stored = json.loads(path.read_text(encoding="utf-8"))
+
+    assert result["status"] == "confirmed"
+    assert stored[0] == {**original, "status": "confirmed"}
+
+
+def test_update_order_status_leaves_other_orders_alone(tmp_path):
+    from app.repositories.order_repository import update_order_status
+
+    path = tmp_path / "orders.json"
+    other = make_stored_order("order-2")
+    write_stored_orders(path, [make_stored_order("order-1"), other])
+
+    update_order_status("order-1", "confirmed", path=path)
+
+    stored = json.loads(path.read_text(encoding="utf-8"))
+
+    assert stored[1] == other
+
+
+def test_update_order_status_returns_none_for_missing_order(tmp_path):
+    from app.repositories.order_repository import update_order_status
+
+    path = tmp_path / "orders.json"
+    write_stored_orders(path, [make_stored_order("order-1")])
+    before = path.read_text(encoding="utf-8")
+
+    assert update_order_status("nope", "confirmed", path=path) is None
+    assert path.read_text(encoding="utf-8") == before
+
+
+def test_load_orders_by_restaurant_returns_matching_orders(tmp_path):
+    from app.repositories.order_repository import load_orders_by_restaurant
+
+    path = tmp_path / "orders.json"
+    write_stored_orders(
+        path,
+        [
+            make_stored_order("order-1", restaurant_id=1),
+            make_stored_order("order-2", restaurant_id=2),
+            make_stored_order("order-3", restaurant_id=1),
+        ],
+    )
+
+    orders = load_orders_by_restaurant(1, path=path)
+
+    assert [order["id"] for order in orders] == ["order-1", "order-3"]
+
+
+def test_load_orders_by_restaurant_returns_empty_list(tmp_path):
+    from app.repositories.order_repository import load_orders_by_restaurant
+
+    path = tmp_path / "orders.json"
+    write_stored_orders(path, [make_stored_order("order-1")])
+
+    assert load_orders_by_restaurant(99, path=path) == []
+

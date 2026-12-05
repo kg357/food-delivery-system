@@ -64,3 +64,96 @@ def is_valid_status(value: object) -> bool:
     """
 
     return isinstance(value, str) and value in ORDER_STATUSES
+
+
+# ============================================================
+# Status Transitions
+# ============================================================
+
+# For each status, the statuses an order may move to next.
+#
+# An order normally moves forward one step at a time:
+#     placed -> confirmed -> preparing -> ready
+#            -> out_for_delivery -> delivered
+#
+# Orders that have not started preparing yet (placed or
+# confirmed) may also be cancelled. Delivered and cancelled
+# orders are final, so nothing may follow them.
+ALLOWED_TRANSITIONS = {
+    PLACED: (CONFIRMED, CANCELLED),
+    CONFIRMED: (PREPARING, CANCELLED),
+    PREPARING: (READY,),
+    READY: (OUT_FOR_DELIVERY,),
+    OUT_FOR_DELIVERY: (DELIVERED,),
+    DELIVERED: (),
+    CANCELLED: (),
+}
+
+# Statuses that can never change again.
+FINAL_STATUSES = (DELIVERED, CANCELLED)
+
+
+def allowed_next_statuses(current: str) -> tuple:
+    """
+    Return the statuses an order may move to from a status.
+
+    Args:
+        current: The order's current status.
+
+    Returns:
+        A tuple of the statuses that may follow the current
+        one. The tuple is empty for final statuses and for
+        values that are not supported statuses.
+    """
+
+    return ALLOWED_TRANSITIONS.get(current, ())
+
+
+def can_transition(current: str, new: str) -> bool:
+    """
+    Return whether an order may move from one status to another.
+
+    Args:
+        current: The order's current status.
+        new: The status being requested.
+
+    Returns:
+        True only if the change is one of the allowed steps.
+        Skipping a step, going backwards, staying on the same
+        status, or changing a final status all return False.
+    """
+
+    return new in allowed_next_statuses(current)
+
+
+# ============================================================
+# Customer Cancellation
+# ============================================================
+
+# The statuses an order can still be cancelled from.
+#
+# This is worked out from ALLOWED_TRANSITIONS instead of being
+# typed out again, so cancellation can never disagree with the
+# staff status rules. Today it is "placed" and "confirmed".
+CANCELLABLE_STATUSES = tuple(
+    status
+    for status in ORDER_STATUSES
+    if can_transition(status, CANCELLED)
+)
+
+
+def can_cancel(status: str) -> bool:
+    """
+    Return whether an order with this status can be cancelled.
+
+    Args:
+        status: The order's current status.
+
+    Returns:
+        True only for orders that have not started being
+        prepared. Preparing, ready, out for delivery, delivered
+        and already cancelled orders return False, as does any
+        value that is not a supported status.
+    """
+
+    return can_transition(status, CANCELLED)

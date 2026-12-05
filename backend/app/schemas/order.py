@@ -9,6 +9,7 @@ This module defines:
     - Order: Represents a recorded customer order.
     - OrderStatusResponse: The id and status returned by the
       order status endpoint.
+    - OrderStatusUpdate: A request to change an order's status.
 
 Unlike shopping carts, orders contain recorded prices,
 quantities, and totals rather than dynamically computed
@@ -20,7 +21,7 @@ changes to customer profiles or restaurant records.
 """
 
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.order_status import DEFAULT_STATUS, is_valid_status
 
@@ -170,3 +171,37 @@ class OrderStatusResponse(BaseModel):
 
     id: str
     status: str
+
+
+# ============================================================
+# Order Status Update Request
+# ============================================================
+
+class OrderStatusUpdate(BaseModel):
+    """
+    Represent a request to change an order's status.
+
+    The requested status must be one of the supported order
+    statuses. Whether the order may actually move to that
+    status from its current one is decided separately by
+    the order service.
+
+    Additional fields are rejected.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def status_must_be_supported(cls, value: str) -> str:
+        """
+        Reject order statuses that are not supported.
+        """
+
+        if not is_valid_status(value):
+            raise ValueError(f"Unsupported order status: {value}")
+
+        return value
+

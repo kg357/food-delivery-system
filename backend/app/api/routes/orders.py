@@ -15,7 +15,11 @@ Available endpoints:
     GET /orders/{order_id}/deliveries:
         Retrieve deliveries associated with an order.
 
-Both endpoints require authentication with the customer role.
+    POST /orders/{order_id}/cancel:
+        Cancel one of the customer's own orders, as long as it
+        has not started being prepared.
+
+These endpoints require authentication with the customer role.
 
 Customers may retrieve only their own orders and order
 histories. Ownership checks are performed within the route
@@ -38,11 +42,19 @@ from app.api.dependencies import (
     RESTAURANT_OWNER,
     require_role,
 )
-from app.schemas.order import OrderStatusResponse
+from app.schemas.order import OrderStatusResponse, OrderStatusUpdate
 from app.services.order_service import (
+    InvalidStatusTransitionError,
+    OrderNotCancellableError,
+    can_view_restaurant_orders,
+    cancel_order,
+    customer_owns_order,
     get_order,
     get_order_status,
     get_orders_by_customer,
+    get_orders_by_restaurant,
+    staff_can_manage_order,
+    update_order_status,
 )
 from app.schemas.delivery import Delivery
 
@@ -226,6 +238,187 @@ def order_deliveries(
         order_id=order_id,
         user=user,
     )
+
+
+# ============================================================
+# Order Status Updates
+# ============================================================
+
+@router.patch(
+    "/orders/{order_id}/status",
+    response_model=OrderStatusResponse,
+)
+def change_order_status(
+    order_id: str,
+    update: OrderStatusUpdate,
+    user: dict = Depends(  # noqa: B008
+        require_role(RESTAURANT_OWNER, ADMIN)
+    ),
+):
+    """
+    Change the status of an order.
+
+    Args:
+        order_id: Unique identifier of the order to update.
+        update: The requested new status.
+        user: Authenticated staff member's account information.
+
+    Returns:
+        The order's identifier and its new status.
+
+    HTTP Responses:
+        200: The status was changed.
+        401: Authentication credentials are missing or invalid.
+        403: The user is not a restaurant owner or admin, or is
+            an owner of a different restaurant than the order's.
+        404: The requested order does not exist.
+        409: The order cannot move to the requested status from
+            its current one (a skipped step, a step backwards,
+            or an order that is already delivered or cancelled).
+        422: The requested status is not a supported status.
+
+    Only an admin, or the owner of the restaurant the order
+    was placed with, may change its status.
+    """
+
+    try:
+        order = get_order(order_id)
+
+        if not staff_can_manage_order(order, user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to update this order.",
+            )
+
+        return update_order_status(order_id, update.status)
+
+    # This must come before the ValueError handler because an
+    # invalid transition is also a kind of ValueError.
+    except InvalidStatusTransitionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+
+# ============================================================
+# Order Cancellation (Customer)
+# ============================================================
+
+@router.post(
+    "/orders/{order_id}/cancel",
+    response_model=OrderStatusResponse,
+)
+def cancel_customer_order(
+    order_id: str,
+    user: dict = Depends(require_role(CUSTOMER)),  # noqa: B008
+):
+    """
+    Cancel an order belonging to the customer.
+
+    Args:
+        order_id: Unique identifier of the order to cancel.
+        user: Authenticated customer's account information.
+
+    Returns:
+        The order's identifier and its new status, "cancelled".
+
+    HTTP Responses:
+        200: The order was cancelled.
+        401: Authentication credentials are missing or invalid.
+        403: The user is not a customer, is inactive, or does
+            not own the order.
+        404: The requested order does not exist.
+        409: The order can no longer be cancelled because it
+            has started being prepared, or is delivered or
+            already cancelled.
+
+    Only the customer who placed the order may cancel it, and
+    only while it is placed or confirmed. The customer is
+    identified by the authentication token, never by anything
+    sent in the request.
+    """
+
+    try:
+        order = get_order(order_id)
+
+        if not customer_owns_order(order, user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to cancel this order.",
+            )
+
+        return cancel_order(order_id)
+
+    # This must come before the ValueError handler because an
+    # order that cannot be cancelled is also a kind of ValueError.
+    except OrderNotCancellableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+
+# ============================================================
+# Restaurant Order Retrieval (Staff)
+# ============================================================
+
+@router.get("/restaurants/{restaurant_id}/orders")
+def restaurant_orders(
+    restaurant_id: int,
+    user: dict = Depends(  # noqa: B008
+        require_role(RESTAURANT_OWNER, ADMIN)
+    ),
+):
+    """
+    Retrieve the orders placed with a restaurant.
+
+    Args:
+        restaurant_id: Identifier of the restaurant.
+        user: Authenticated staff member's account information.
+
+    Returns:
+        A list of the restaurant's orders, each with a status.
+        An empty list if the restaurant has no orders.
+
+    HTTP Responses:
+        200: The orders were retrieved.
+        401: Authentication credentials are missing or invalid.
+        403: The user is a customer, or an owner of a different
+            restaurant.
+        404: The restaurant does not exist.
+
+    Only an admin, or the restaurant's own owner, may view
+    its orders.
+    """
+
+    allowed = can_view_restaurant_orders(restaurant_id, user)
+
+    if allowed is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Restaurant not found",
+        )
+
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to view these orders.",
+        )
+
+    return get_orders_by_restaurant(restaurant_id)
 
 
 # ============================================================
