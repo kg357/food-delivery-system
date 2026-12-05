@@ -871,3 +871,40 @@ def test_restaurant_orders_return_404_for_missing_restaurant(
 
     assert response.status_code == 404
 
+
+# ============================================================
+# Cancelled Orders in History (Customer)
+# ============================================================
+
+def test_cancelled_order_stays_in_order_history(customer_client):
+    before = customer_client.get("/customers/customer-1/orders").json()
+
+    cancel = customer_client.post("/orders/order-1/cancel")
+
+    after = customer_client.get("/customers/customer-1/orders").json()
+
+    assert cancel.status_code == 200
+    assert len(after) == len(before)
+
+
+def test_cancelled_order_in_history_keeps_its_details(
+    customer_client,
+    order_data,
+):
+    customer_client.post("/orders/order-1/cancel")
+
+    history = customer_client.get("/customers/customer-1/orders").json()
+    cancelled = next(o for o in history if o["id"] == "order-1")
+
+    assert cancelled == {**order_data[0], "status": "cancelled"}
+
+
+def test_cancelled_order_can_still_be_opened(customer_client):
+    customer_client.post("/orders/order-1/cancel")
+
+    order = customer_client.get("/orders/order-1")
+    order_status = customer_client.get("/orders/order-1/status")
+
+    assert order.status_code == 200
+    assert order.json()["status"] == "cancelled"
+    assert order_status.json() == {"id": "order-1", "status": "cancelled"}

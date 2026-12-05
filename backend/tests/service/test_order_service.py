@@ -33,6 +33,7 @@ import json
 from app.services.order_service import (
     InvalidStatusTransitionError,
     get_order,
+    cancel_order,
     get_order_status,
     get_orders_by_customer,
     staff_can_manage_order,
@@ -582,3 +583,55 @@ def test_owner_cannot_manage_order_of_missing_restaurant(
 
     assert staff_can_manage_order(order, owner) is False
 
+
+# ============================================================
+# Cancelled Orders in History
+# ============================================================
+
+def test_cancelled_order_stays_in_the_customers_history(
+    populated_order_storage,
+):
+    before = get_orders_by_customer(CUSTOMER_ID)
+
+    cancel_order(ORDER_ID)
+
+    after = get_orders_by_customer(CUSTOMER_ID)
+
+    assert len(after) == len(before)
+    assert ORDER_ID in [order["id"] for order in after]
+
+
+def test_cancelled_order_keeps_every_other_detail(
+    populated_order_storage,
+    order_data,
+):
+    cancel_order(ORDER_ID)
+
+    cancelled = next(
+        order
+        for order in get_orders_by_customer(CUSTOMER_ID)
+        if order["id"] == ORDER_ID
+    )
+
+    assert cancelled == {**order_data[0], "status": "cancelled"}
+
+
+def test_cancelling_one_order_leaves_the_others_alone(
+    populated_order_storage,
+    order_data,
+):
+    cancel_order(ORDER_ID)
+
+    stored = json.loads(
+        populated_order_storage.read_text(encoding="utf-8")
+    )
+
+    assert len(stored) == len(order_data)
+    assert stored[1:] == order_data[1:]
+
+
+def test_cancelled_order_can_still_be_retrieved(populated_order_storage):
+    cancel_order(ORDER_ID)
+
+    assert get_order(ORDER_ID)["status"] == "cancelled"
+    assert get_order_status(ORDER_ID)["status"] == "cancelled"
