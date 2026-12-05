@@ -60,6 +60,16 @@ docker load -i backend-m3.tar
 # Start the application
 docker compose up
 
+### Demo Accounts
+
+Use these accounts to log in:
+
+| Role     | Email                    | Password     |
+|----------|--------------------------|--------------|
+| Customer | customer@example.com     | test1234     |
+| Owner    | owner@example.com        | test1234     |
+| Admin    | admin@example.com        | test1234     |
+
 ## Installation and Setup
 ### 1. Clone the Repository
 Open a terminal and run:
