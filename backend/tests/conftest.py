@@ -50,6 +50,10 @@ import app.services.order_service as order_service
 from app.repositories.order_repository import (
     load_order_by_id,
     load_orders_by_customer,
+    update_order_status,
+)
+from app.repositories.restaurant_repository import (
+    load_restaurant_by_id,
 )
 
 
@@ -217,7 +221,56 @@ def isolated_order_storage(
         isolated_load_customer_orders,
     )
 
+    def isolated_save_status(order_id, status):
+        """
+        Save an order's status in temporary storage.
+        """
+
+        return update_order_status(
+            order_id,
+            status,
+            path=orders_file,
+        )
+
+    monkeypatch.setattr(
+        order_service,
+        "save_order_status",
+        isolated_save_status,
+    )
+
     return orders_file
+
+
+@pytest.fixture
+def isolated_restaurant_storage(
+    restaurants_file,
+    monkeypatch,
+):
+    """
+    Redirect the order service's restaurant lookup to test data.
+
+    Staff access to an order depends on who owns the order's
+    restaurant. This fixture makes that lookup read the shared
+    sample restaurants instead of the development data file.
+    """
+
+    def isolated_load_restaurant(restaurant_id):
+        """
+        Retrieve a restaurant from temporary storage.
+        """
+
+        return load_restaurant_by_id(
+            restaurant_id,
+            path=restaurants_file,
+        )
+
+    monkeypatch.setattr(
+        order_service,
+        "load_restaurant_by_id",
+        isolated_load_restaurant,
+    )
+
+    return restaurants_file
 
 
 @pytest.fixture

@@ -42,6 +42,7 @@ from app.core.order_status import ORDER_STATUSES
 def order_routes_client(
     api_client,
     populated_order_storage,
+    isolated_restaurant_storage,
 ):
     """
     Provide a FastAPI test client using isolated order storage.
@@ -557,3 +558,227 @@ def test_forbidden_status_response_does_not_leak_the_status(
     response = customer_client.get("/orders/order-2/status")
 
     assert "status" not in response.json()
+
+
+# ============================================================
+# Order Status Updates (Staff)
+# ============================================================
+
+@pytest.fixture
+def owner_client(order_client_factory):
+    """
+    Provide a client authenticated as owner1.
+
+    owner1 owns restaurant 1, so they manage order-1.
+    """
+
+    return order_client_factory(
+        user_id="owner1",
+        role="restaurant_owner",
+    )
+
+
+def read_orders(storage):
+    return json.loads(storage.read_text(encoding="utf-8"))
+
+
+def patch_status(client, order_id, status):
+    return client.patch(
+        f"/orders/{order_id}/status",
+        json={"status": status},
+    )
+
+
+def test_owner_can_update_status_of_their_restaurants_order(
+    owner_client,
+    populated_order_storage,
+):
+    response = patch_status(owner_client, "order-1", "confirmed")
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "order-1", "status": "confirmed"}
+    assert read_orders(populated_order_storage)[0]["status"] == "confirmed"
+
+
+def test_admin_can_update_any_order(
+    order_client_factory,
+    populated_order_storage,
+):
+    admin = order_client_factory(user_id="admin-1", role="admin")
+
+    response = patch_status(admin, "order-2", "confirmed")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "confirmed"
+
+
+def test_owner_can_move_an_order_through_every_step(
+    owner_client,
+    populated_order_storage,
+):
+    for status in (
+        "confirmed",
+        "preparing",
+        "ready",
+        "out_for_delivery",
+        "delivered",
+    ):
+        response = patch_status(owner_client, "order-1", status)
+
+        assert response.status_code == 200
+        assert response.json()["status"] == status
+
+
+def test_status_update_response_has_only_id_and_status(owner_client):
+    response = patch_status(owner_client, "order-1", "confirmed")
+
+    assert set(response.json()) == {"id", "status"}
+
+
+def test_status_update_changes_nothing_else(
+    owner_client,
+    populated_order_storage,
+    order_data,
+):
+    patch_status(owner_client, "order-1", "confirmed")
+
+    stored = read_orders(populated_order_storage)
+
+    assert stored[0] == {**order_data[0], "status": "confirmed"}
+    assert stored[1:] == order_data[1:]
+
+
+# ---------------- invalid changes ----------------
+
+@pytest.mark.parametrize(
+    "new_status",
+    ["preparing", "ready", "out_for_delivery", "delivered", "placed"],
+)
+def test_skipping_a_step_returns_409(
+    owner_client,
+    populated_order_storage,
+    new_status,
+):
+    before = populated_order_storage.read_text(encoding="utf-8")
+
+    response = patch_status(owner_client, "order-1", new_status)
+
+    assert response.status_code == 409
+    assert populated_order_storage.read_text(encoding="utf-8") == before
+
+
+def test_conflict_response_explains_the_problem(owner_client):
+    response = patch_status(owner_client, "order-1", "delivered")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "Cannot change an order from placed to delivered"
+    )
+
+
+def test_going_backwards_returns_409(
+    owner_client,
+    populated_order_storage,
+):
+    patch_status(owner_client, "order-1", "confirmed")
+    patch_status(owner_client, "order-1", "preparing")
+
+    response = patch_status(owner_client, "order-1", "confirmed")
+
+    assert response.status_code == 409
+    assert read_orders(populated_order_storage)[0]["status"] == "preparing"
+
+
+@pytest.mark.parametrize("final_status", ["delivered", "cancelled"])
+def test_final_orders_cannot_be_changed(
+    owner_client,
+    populated_order_storage,
+    final_status,
+):
+    write_orders(
+        populated_order_storage,
+        [make_status_order(final_status)],
+    )
+
+    response = patch_status(owner_client, "order-1", "confirmed")
+
+    assert response.status_code == 409
+    assert read_orders(populated_order_storage)[0]["status"] == final_status
+
+
+def test_status_update_returns_404_for_missing_order(owner_client):
+    response = patch_status(owner_client, "missing-order", "confirmed")
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"status": "banana"},
+        {"status": "Confirmed"},
+        {"status": ""},
+        {"status": None},
+        {},
+        {"status": "confirmed", "customer_id": "someone-else"},
+    ],
+)
+def test_bad_status_requests_return_422(
+    owner_client,
+    populated_order_storage,
+    body,
+):
+    before = populated_order_storage.read_text(encoding="utf-8")
+
+    response = owner_client.patch("/orders/order-1/status", json=body)
+
+    assert response.status_code == 422
+    assert populated_order_storage.read_text(encoding="utf-8") == before
+
+
+# ---------------- authorization ----------------
+
+def test_status_update_requires_authentication(order_routes_client):
+    response = patch_status(order_routes_client, "order-1", "confirmed")
+
+    assert response.status_code == 401
+
+
+def test_customer_cannot_update_order_status(
+    customer_client,
+    populated_order_storage,
+):
+    before = populated_order_storage.read_text(encoding="utf-8")
+
+    response = patch_status(customer_client, "order-1", "confirmed")
+
+    assert response.status_code == 403
+    assert populated_order_storage.read_text(encoding="utf-8") == before
+
+
+def test_owner_cannot_update_another_restaurants_order(
+    owner_client,
+    populated_order_storage,
+):
+    before = populated_order_storage.read_text(encoding="utf-8")
+
+    # order-2 belongs to restaurant 2, which owner2 owns.
+    response = patch_status(owner_client, "order-2", "confirmed")
+
+    assert response.status_code == 403
+    assert populated_order_storage.read_text(encoding="utf-8") == before
+
+
+def test_other_owner_is_allowed_for_their_own_restaurant(
+    order_client_factory,
+    populated_order_storage,
+):
+    owner2 = order_client_factory(
+        user_id="owner2",
+        role="restaurant_owner",
+    )
+
+    response = patch_status(owner2, "order-2", "confirmed")
+
+    assert response.status_code == 200
+
