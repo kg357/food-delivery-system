@@ -11,6 +11,8 @@ These tests verify:
     - Preventing access to another customer's orders.
     - Restricting order retrieval to the customer role.
     - Rejecting unauthenticated requests.
+    - Cancelling orders, and rejecting cancellations that are
+      not allowed.
 
 The actual order service and repository functions are used
 with temporary JSON storage.
@@ -870,6 +872,150 @@ def test_restaurant_orders_return_404_for_missing_restaurant(
     response = owner_client.get("/restaurants/999/orders")
 
     assert response.status_code == 404
+
+
+# ============================================================
+# Order Cancellation (Customer)
+# ============================================================
+
+def post_cancel(client, order_id):
+    return client.post(f"/orders/{order_id}/cancel")
+
+
+def test_customer_can_cancel_their_own_order(
+    customer_client,
+    populated_order_storage,
+):
+    response = post_cancel(customer_client, "order-1")
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "order-1", "status": "cancelled"}
+    assert read_orders(populated_order_storage)[0]["status"] == "cancelled"
+
+
+def test_cancel_changes_nothing_else(
+    customer_client,
+    populated_order_storage,
+    order_data,
+):
+    post_cancel(customer_client, "order-1")
+
+    stored = read_orders(populated_order_storage)
+
+    assert stored[0] == {**order_data[0], "status": "cancelled"}
+    assert stored[1:] == order_data[1:]
+
+
+def test_confirmed_order_can_be_cancelled(
+    customer_client,
+    populated_order_storage,
+    order_data,
+):
+    orders = [{**order_data[0], "status": "confirmed"}, *order_data[1:]]
+    write_orders(populated_order_storage, orders)
+
+    response = post_cancel(customer_client, "order-1")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "cancelled"
+
+
+def test_cancel_response_has_only_id_and_status(customer_client):
+    response = post_cancel(customer_client, "order-1")
+
+    assert set(response.json()) == {"id", "status"}
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["preparing", "ready", "out_for_delivery", "delivered", "cancelled"],
+)
+def test_order_that_cannot_be_cancelled_returns_409(
+    customer_client,
+    populated_order_storage,
+    order_data,
+    status,
+):
+    orders = [{**order_data[0], "status": status}, *order_data[1:]]
+    write_orders(populated_order_storage, orders)
+    before = populated_order_storage.read_text(encoding="utf-8")
+
+    response = post_cancel(customer_client, "order-1")
+
+    assert response.status_code == 409
+    assert populated_order_storage.read_text(encoding="utf-8") == before
+
+
+def test_conflict_response_explains_the_problem(
+    customer_client,
+    populated_order_storage,
+    order_data,
+):
+    orders = [{**order_data[0], "status": "preparing"}, *order_data[1:]]
+    write_orders(populated_order_storage, orders)
+
+    response = post_cancel(customer_client, "order-1")
+
+    assert response.json()["detail"] == (
+        "Order cannot be cancelled because it is preparing"
+    )
+
+
+def test_cancelling_twice_returns_409(customer_client):
+    first = post_cancel(customer_client, "order-1")
+    second = post_cancel(customer_client, "order-1")
+
+    assert first.status_code == 200
+    assert second.status_code == 409
+
+
+def test_cancel_returns_404_for_missing_order(customer_client):
+    response = post_cancel(customer_client, "missing-order")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Order not found"
+
+
+def test_customer_cannot_cancel_another_customers_order(
+    customer_client,
+    populated_order_storage,
+):
+    before = populated_order_storage.read_text(encoding="utf-8")
+
+    response = post_cancel(customer_client, "order-2")
+
+    assert response.status_code == 403
+    assert populated_order_storage.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("role", ["restaurant_owner", "admin"])
+def test_non_customer_cannot_cancel_an_order(
+    order_client_factory,
+    populated_order_storage,
+    role,
+):
+    client = order_client_factory(user_id="someone", role=role)
+    before = populated_order_storage.read_text(encoding="utf-8")
+
+    response = post_cancel(client, "order-1")
+
+    assert response.status_code == 403
+    assert populated_order_storage.read_text(encoding="utf-8") == before
+
+
+def test_cancel_requires_authentication(order_routes_client):
+    response = post_cancel(order_routes_client, "order-1")
+
+    assert response.status_code == 401
+
+
+def test_cancel_rejects_invalid_token(order_routes_client):
+    response = order_routes_client.post(
+        "/orders/order-1/cancel",
+        headers={"Authorization": "Bearer not-a-real-token"},
+    )
+
+    assert response.status_code == 401
 
 
 # ============================================================
