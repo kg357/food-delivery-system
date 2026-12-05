@@ -34,6 +34,7 @@ import LogoutButton from
 // Reuse the existing restaurant dashboard styling
 // to maintain visual consistency between staff roles.
 import "../OwnerDashboard/OwnerDashboard.css";
+import BusinessReports from "./BusinessReports";
 
 
 // ============================================================
@@ -232,6 +233,7 @@ function AdminDashboard() {
                     </div>
                 )}
 
+            <BusinessReports />
         </main>
     );
 }

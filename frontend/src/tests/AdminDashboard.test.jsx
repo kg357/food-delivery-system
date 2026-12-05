@@ -99,6 +99,14 @@ vi.mock("../api/deliveries", () => ({
     updateDeliveryStatus: vi.fn(),
 }));
 
+vi.mock("../pages/AdminDashboard/BusinessReports", function () {
+    return {
+        default: function BusinessReports() {
+            return null;
+        },
+    };
+});
+
 
 // ============================================================
 // Representative Test Data

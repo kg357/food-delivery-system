@@ -1,4 +1,4 @@
-# Generative AI Use and Provenance
+﻿# Generative AI Use and Provenance
 
 This is the team's shared record of AI contributions to project artifacts. Add an entry when AI output affects work that becomes part of the project.
 
@@ -64,9 +64,9 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - Label: AI-GENERATED
 - AI Tool: ChatGPT
 - Purpose: Reorganize and consolidate backend tests into route, service, and repository; standardize formatting; add comments to make the repository easier to understand.
-- Influence: Quickly reorganize code into a standardized formatting and add comments. I manually reviewed each edit and added them myself in VS Code. 
-- Validation: Ran python -m pytest locally after every change to verify no functionality was lost. 
-- PR or commit: 
+- Influence: Quickly reorganize code into a standardized formatting and add comments. I manually reviewed each edit and added them myself in VS Code.
+- Validation: Ran python -m pytest locally after every change to verify no functionality was lost.
+- PR or commit:
 
 ## Entry 7 — Authentication stub (E2.13)
 
@@ -147,36 +147,13 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - Artifact: backend/(everything)
 - Label: AI-GENERATED
 - AI Tool: OpenAI
-- Purpose: Add comments to the existing backend content. 
+- Purpose: Add comments to the existing backend content.
 - Influence: Made the repository more readable for group members.
 - Validation: Reran test suite after each section of the refactor.
 - PR or commit: #226
 
-## Entry 15 — Staff order status updates (US K2: K2.1-K2.10)
 
-- Student(s): Aleem Shaik
-- Artifact: `backend/app/core/order_status.py` (transition rules), `backend/app/repositories/order_repository.py` (`update_order_status`, `load_orders_by_restaurant`), `backend/app/services/order_service.py` (`update_order_status`, `staff_can_manage_order`, `get_orders_by_restaurant`, `can_view_restaurant_orders`), `backend/app/schemas/order.py` (`OrderStatusUpdate`), `backend/app/api/routes/orders.py` (`PATCH /orders/{order_id}/status`, `GET /restaurants/{restaurant_id}/orders`), `frontend/src/api/orders.js`, `frontend/src/utils/orderStatus.js`, `frontend/src/pages/OwnerOrders/`, `frontend/src/App.jsx`, `frontend/src/pages/OwnerDashboard/OwnerDashboard.jsx`, and the new backend and frontend tests
-- Label: AI-GENERATED
-- AI tool: Claude
-- Purpose: Generate the allowed order status transitions, the status update service and endpoint, owner and admin authorization, the restaurant orders endpoint, the owner order management page, and tests for all of it.
-- Influence: Helped with code generation, following the structure and style of the team's existing route / service / repository layers and test fixtures. I chose the task breakdown (K2.1-K2.10), agreed the rules before they were written (one step at a time, placed and confirmed orders can be cancelled, delivered and cancelled are final, only the owner of the order's restaurant or an admin may update an order, invalid steps return 409), and ran the tests.
-- Validation: `python -m pytest` passes locally (698 passed) and `npx vitest run` passes locally (142 passed). GitHub Actions to confirm on the pull request.
-- PR or commit: Closes the K2 story and its tasks K2.1-K2.10
-
-## Entry 16 — Customer order cancellation (US K3: K3.1-K3.9)
-
-- Student(s): Aleem Shaik
-- Artifact: `backend/app/core/order_status.py` (`CANCELLABLE_STATUSES`, `can_cancel`), `backend/app/services/order_service.py` (`cancel_order`, `customer_owns_order`, `OrderNotCancellableError`), `backend/app/api/routes/orders.py` (`POST /orders/{order_id}/cancel`), `frontend/src/api/orders.js` (`cancelOrder`), `frontend/src/utils/orderStatus.js` (`canCancelOrder`), `frontend/src/pages/OrderHistory/`, and the new backend and frontend tests
-- Label: AI-GENERATED
-- AI tool: Claude
-- Purpose: Generate the cancellation eligibility rule, the cancel service and ownership check, the customer cancel endpoint, the Cancel Order button and its API call on the My Orders page, and tests for all of it.
-- Influence: Helped with code generation, reusing the status rules from K2 so cancellation cannot disagree with them, and following the structure and style of the team's existing route / service / repository layers and test fixtures. I chose the task breakdown (K3.1-K3.9), agreed the rules before they were written (only placed and confirmed orders can be cancelled, only the customer who placed the order may cancel it, cancelled orders stay in order history, ineligible orders return 409), and ran the tests.
-- Validation: `python -m pytest` passes locally (908 passed) and `npx vitest run` passes locally (175 passed). GitHub Actions to confirm on the pull request.
-- PR or commit: Closes the K3 story and its tasks K3.1-K3.9
-
-
-
-## Entry 17 — Delivery creation and driver assignment (Epic L)
+## Entry 15 — Delivery creation and driver assignment (Epic L)
 
 - Student: Trinity Bell
 - Artifact:
@@ -207,7 +184,7 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - PR or commit: `feature/delivery-creation`
 
 
-## Entry 18 — Delivery retrieval and ownership (Epic L)
+## Entry 16 — Delivery retrieval and ownership (Epic L)
 
 - Student(s): Trinity Bell
 - Artifact:
@@ -230,7 +207,7 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - PR or commit: `feature/delivery-retrieval`
 
 
-## Entry 19 — Delivery status progression and persistence (Epic L)
+## Entry 17 — Delivery status progression and persistence (Epic L)
 
 - Student: Trinity Bell
 - Artifact:
@@ -262,3 +239,46 @@ This is the team's shared record of AI contributions to project artifacts. Add a
   order synchronization, and complete delivery lifecycle
   integration tests.
 - PR or commit: `feature/delivery-retrieval`
+## Entry 18 — Staff order status updates (US K2: K2.1-K2.10)
+
+- Student(s): Aleem Shaik
+- Artifact: `backend/app/core/order_status.py` (transition rules), `backend/app/repositories/order_repository.py` (`update_order_status`, `load_orders_by_restaurant`), `backend/app/services/order_service.py` (`update_order_status`, `staff_can_manage_order`, `get_orders_by_restaurant`, `can_view_restaurant_orders`), `backend/app/schemas/order.py` (`OrderStatusUpdate`), `backend/app/api/routes/orders.py` (`PATCH /orders/{order_id}/status`, `GET /restaurants/{restaurant_id}/orders`), `frontend/src/api/orders.js`, `frontend/src/utils/orderStatus.js`, `frontend/src/pages/OwnerOrders/`, `frontend/src/App.jsx`, `frontend/src/pages/OwnerDashboard/OwnerDashboard.jsx`, and the new backend and frontend tests
+- Label: AI-GENERATED
+- AI tool: Claude
+- Purpose: Generate the allowed order status transitions, the status update service and endpoint, owner and admin authorization, the restaurant orders endpoint, the owner order management page, and tests for all of it.
+- Influence: Helped with code generation, following the structure and style of the team's existing route / service / repository layers and test fixtures. I chose the task breakdown (K2.1-K2.10), agreed the rules before they were written (one step at a time, placed and confirmed orders can be cancelled, delivered and cancelled are final, only the owner of the order's restaurant or an admin may update an order, invalid steps return 409), and ran the tests.
+- Validation: `python -m pytest` passes locally (698 passed) and `npx vitest run` passes locally (142 passed). GitHub Actions to confirm on the pull request.
+- PR or commit: Closes the K2 story and its tasks K2.1-K2.10
+
+## Entry 19 — Customer order cancellation (US K3: K3.1-K3.9)
+
+- Student(s): Aleem Shaik
+- Artifact: `backend/app/core/order_status.py` (`CANCELLABLE_STATUSES`, `can_cancel`), `backend/app/services/order_service.py` (`cancel_order`, `customer_owns_order`, `OrderNotCancellableError`), `backend/app/api/routes/orders.py` (`POST /orders/{order_id}/cancel`), `frontend/src/api/orders.js` (`cancelOrder`), `frontend/src/utils/orderStatus.js` (`canCancelOrder`), `frontend/src/pages/OrderHistory/`, and the new backend and frontend tests
+- Label: AI-GENERATED
+- AI tool: Claude
+- Purpose: Generate the cancellation eligibility rule, the cancel service and ownership check, the customer cancel endpoint, the Cancel Order button and its API call on the My Orders page, and tests for all of it.
+- Influence: Helped with code generation, reusing the status rules from K2 so cancellation cannot disagree with them, and following the structure and style of the team's existing route / service / repository layers and test fixtures. I chose the task breakdown (K3.1-K3.9), agreed the rules before they were written (only placed and confirmed orders can be cancelled, only the customer who placed the order may cancel it, cancelled orders stay in order history, ineligible orders return 409), and ran the tests.
+- Validation: `python -m pytest` passes locally (908 passed) and `npx vitest run` passes locally (175 passed). GitHub Actions to confirm on the pull request.
+- PR or commit: Closes the K3 story and its tasks K3.1-K3.9
+
+## Entry 20 — Business reporting backend (Epic 11)
+
+- Student(s): Kiran Grewal
+- Artifact: `backend/app/services/report_service.py`, `backend/tests/service/test_report_service.py`, `backend/tests/routes/test_report_routes.py`
+- Label: AI-GENERATED
+- AI tool: ChatGPT
+- Purpose: Assist with the implementation of automated backend tests for revenue reports, item popularity reports, and order statistics.
+- Influence: AI assisted with task breakdown, implementation guidance, code explanations, and test generation.
+- Validation: Ran the backend pytest suite locally (369 tests passed, including 23 reporting tests). Manually verified the three reporting endpoints through Swagger using an administrator account.
+- PR or commit: Closes tasks M1.1-M1.7, M2.1-M2.4, and M3.1-M3.5.
+
+## Entry 21 — Business reporting frontend (Epic 11)
+
+- Student(s): Kiran Grewal
+- Artifact: `frontend/src/api/reports.js`, `frontend/src/pages/AdminDashboard/`, `frontend/src/App.jsx`, `frontend/src/tests/AdminDashboard.test.jsx`
+- Label: AI-GENERATED
+- AI tool: ChatGPT
+- Purpose: Generate the reporting administrator dashboard, dashboard styling, route integration, and automated frontend tests.
+- Influence: AI generated code and provided implementation guidance and explanations, following the team's existing React frontend and authentication structure.
+- Validation: Ran `npx vitest run src/tests/AdminDashboard.test.jsx` locally (5 tests passed). Ran the full frontend test suite using `npx vitest run` (180 tests passed across 24 test files).
+- PR or commit: Closes tasks M1.8-M1.10, M2.5-M2.7, and M3.6-M3.8.
