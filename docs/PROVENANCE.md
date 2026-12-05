@@ -141,3 +141,14 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - Validation: `python -m pytest` passes locally (402 passed) and `npx vitest run` passes locally (115 passed); the frontend builds with `vite build`. GitHub Actions to confirm on the pull request.
 - PR or commit: Closes issues #255 and its tasks #256-#263 (K1.1-K1.8)
 
+## Entry 14 — Staff order status updates (US K2: K2.1-K2.10)
+
+- Student(s): Aleem Shaik
+- Artifact: `backend/app/core/order_status.py` (transition rules), `backend/app/repositories/order_repository.py` (`update_order_status`, `load_orders_by_restaurant`), `backend/app/services/order_service.py` (`update_order_status`, `staff_can_manage_order`, `get_orders_by_restaurant`, `can_view_restaurant_orders`), `backend/app/schemas/order.py` (`OrderStatusUpdate`), `backend/app/api/routes/orders.py` (`PATCH /orders/{order_id}/status`, `GET /restaurants/{restaurant_id}/orders`), `frontend/src/api/orders.js`, `frontend/src/utils/orderStatus.js`, `frontend/src/pages/OwnerOrders/`, `frontend/src/App.jsx`, `frontend/src/pages/OwnerDashboard/OwnerDashboard.jsx`, and the new backend and frontend tests
+- Label: AI-GENERATED
+- AI tool: Claude
+- Purpose: Generate the allowed order status transitions, the status update service and endpoint, owner and admin authorization, the restaurant orders endpoint, the owner order management page, and tests for all of it.
+- Influence: Helped with code generation, following the structure and style of the team's existing route / service / repository layers and test fixtures. I chose the task breakdown (K2.1-K2.10), agreed the rules before they were written (one step at a time, placed and confirmed orders can be cancelled, delivered and cancelled are final, only the owner of the order's restaurant or an admin may update an order, invalid steps return 409), and ran the tests.
+- Validation: `python -m pytest` passes locally (698 passed) and `npx vitest run` passes locally (142 passed). GitHub Actions to confirm on the pull request.
+- PR or commit: Closes the K2 story and its tasks K2.1-K2.10
+
