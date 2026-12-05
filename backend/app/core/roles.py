@@ -18,3 +18,4 @@ and reduces the risk of authorization errors caused by typos.
 CUSTOMER = "customer"
 RESTAURANT_OWNER = "restaurant_owner"
 ADMIN = "admin"
+DRIVER = "driver"

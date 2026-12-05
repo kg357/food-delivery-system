@@ -7,6 +7,7 @@ This module defines:
     - DriverAssignment: Request to assign a driver.
     - DeliveryStatusUpdate: Request to update delivery status.
     - Delivery: Represents a recorded delivery.
+    - DriverSummary: Represents a driver and their assigned deliveries.
 
 Deliveries are associated with existing orders and may
 optionally be assigned to a driver.
@@ -190,3 +191,26 @@ class Delivery(BaseModel):
             )
 
         return value
+
+
+
+# ============================================================
+# Driver Summary Response
+# ============================================================
+
+class DriverSummary(BaseModel):
+    """
+    Represent a driver available for delivery assignment.
+
+    This response contains only the account information
+    required to identify and select a driver.
+
+    Email addresses, home addresses, password hashes,
+    and other private account information are excluded.
+
+    Only active accounts with the driver role are
+    included in driver discovery responses.
+    """
+
+    id: str
+    name: str
