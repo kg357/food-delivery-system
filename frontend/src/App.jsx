@@ -6,6 +6,7 @@ import EditMenuItem from "./pages/EditMenuItem/EditMenuItem";
 import AddMenuItem from "./pages/AddMenuItem/AddMenuItem";
 import Login from "./pages/Login/Login";
 import CreateRestaurant from "./pages/CreateRestaurant/CreateRestaurant";
+import OwnerOrders from "./pages/OwnerOrders/OwnerOrders";
 import OwnerDashboard from "./pages/OwnerDashboard/OwnerDashboard";
 import OwnerRestaurantDetails from "./pages/OwnerRestaurantDetails/OwnerRestaurantDetails";
 import Register from "./pages/Register/Register";
@@ -124,6 +125,11 @@ function App() {
             <Route
                 path="/owner/restaurants/:id"
                 element={<OwnerRestaurantDetails />}
+            />
+
+            <Route
+                path="/owner/restaurants/:id/orders"
+                element={<OwnerOrders />}
             />
 
             <Route
