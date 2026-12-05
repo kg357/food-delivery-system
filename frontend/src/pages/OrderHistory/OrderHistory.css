@@ -120,3 +120,30 @@
         flex-direction: column;
     }
 }
+
+.order-history-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.order-history-cancel {
+    padding: 12px 18px;
+    background: white;
+    color: #b91c1c;
+    border: 2px solid #b91c1c;
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.order-history-cancel:hover:not(:disabled) {
+    background: #fef2f2;
+}
+
+.order-history-cancel:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 
 import { getOrderHistory } from "../../api/orders";
 import OrderStatusBadge from "../../components/OrderStatusBadge/OrderStatusBadge";
+import { canCancelOrder } from "../../utils/orderStatus";
 
 import "./OrderHistory.css";
 
@@ -146,12 +147,23 @@ function OrderHistory() {
                                     ))}
                                 </ul>
 
-                                <Link
-                                    to={`/orders/${encodeURIComponent(order.id)}`}
-                                    className="order-history-details"
-                                >
-                                    View Order Details
-                                </Link>
+                                <div className="order-history-actions">
+                                    <Link
+                                        to={`/orders/${encodeURIComponent(order.id)}`}
+                                        className="order-history-details"
+                                    >
+                                        View Order Details
+                                    </Link>
+
+                                    {canCancelOrder(order.status) && (
+                                        <button
+                                            type="button"
+                                            className="order-history-cancel"
+                                        >
+                                            Cancel Order
+                                        </button>
+                                    )}
+                                </div>
                             </article>
                         );
                     })}
