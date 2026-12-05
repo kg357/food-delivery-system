@@ -12,7 +12,11 @@ Available endpoints:
     GET /customers/{customer_id}/orders:
         Retrieve all orders associated with a customer.
 
-Both endpoints require authentication with the customer role.
+    POST /orders/{order_id}/cancel:
+        Cancel one of the customer's own orders, as long as it
+        has not started being prepared.
+
+These endpoints require authentication with the customer role.
 
 Customers may retrieve only their own orders and order
 histories. Ownership checks are performed within the route
@@ -36,7 +40,10 @@ from app.api.dependencies import (
 from app.schemas.order import OrderStatusResponse, OrderStatusUpdate
 from app.services.order_service import (
     InvalidStatusTransitionError,
+    OrderNotCancellableError,
     can_view_restaurant_orders,
+    cancel_order,
+    customer_owns_order,
     get_order,
     get_order_status,
     get_orders_by_customer,
@@ -216,6 +223,70 @@ def change_order_status(
     # This must come before the ValueError handler because an
     # invalid transition is also a kind of ValueError.
     except InvalidStatusTransitionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(error),
+        ) from error
+
+
+# ============================================================
+# Order Cancellation (Customer)
+# ============================================================
+
+@router.post(
+    "/orders/{order_id}/cancel",
+    response_model=OrderStatusResponse,
+)
+def cancel_customer_order(
+    order_id: str,
+    user: dict = Depends(require_role(CUSTOMER)),  # noqa: B008
+):
+    """
+    Cancel an order belonging to the customer.
+
+    Args:
+        order_id: Unique identifier of the order to cancel.
+        user: Authenticated customer's account information.
+
+    Returns:
+        The order's identifier and its new status, "cancelled".
+
+    HTTP Responses:
+        200: The order was cancelled.
+        401: Authentication credentials are missing or invalid.
+        403: The user is not a customer, is inactive, or does
+            not own the order.
+        404: The requested order does not exist.
+        409: The order can no longer be cancelled because it
+            has started being prepared, or is delivered or
+            already cancelled.
+
+    Only the customer who placed the order may cancel it, and
+    only while it is placed or confirmed. The customer is
+    identified by the authentication token, never by anything
+    sent in the request.
+    """
+
+    try:
+        order = get_order(order_id)
+
+        if not customer_owns_order(order, user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to cancel this order.",
+            )
+
+        return cancel_order(order_id)
+
+    # This must come before the ValueError handler because an
+    # order that cannot be cancelled is also a kind of ValueError.
+    except OrderNotCancellableError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(error),
