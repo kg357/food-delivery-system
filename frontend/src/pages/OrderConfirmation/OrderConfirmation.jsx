@@ -8,6 +8,8 @@ import {
 
 import { getOrder, getOrderStatus } from "../../api/orders";
 import OrderStatusBadge from "../../components/OrderStatusBadge/OrderStatusBadge";
+import DeliveryTracking from
+    "../../components/DeliveryTracking/DeliveryTracking";
 
 import "./OrderConfirmation.css";
 
@@ -58,6 +60,11 @@ function OrderConfirmation() {
         let active = true;
 
         async function loadOrder() {
+
+            // Clear previous order information so it cannot
+            // remain visible if the new retrieval fails.
+            setOrder(null);
+
             setLoading(true);
             setError("");
 
@@ -128,6 +135,16 @@ function OrderConfirmation() {
                     Order ID: {order.id}
                 </p>
             </div>
+
+            {/* ================================================
+                Associated Delivery Tracking
+                ================================================ */}
+
+            <DeliveryTracking
+                key={orderId}
+                orderId={orderId}
+                onRefresh={refreshStatus}
+            />
 
             <section className="confirmation-card">
                 <h2>Order Information</h2>

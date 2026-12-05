@@ -1,155 +1,266 @@
-import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
-import RestaurantList from "./pages/RestaurantList/RestaurantList";
-import RestaurantDetails from "./pages/RestaurantDetails/RestaurantDetails";
-import MenuItemDetails from "./pages/MenuItemDetails/MenuItemDetails";
-import EditMenuItem from "./pages/EditMenuItem/EditMenuItem";
-import AddMenuItem from "./pages/AddMenuItem/AddMenuItem";
-import Login from "./pages/Login/Login";
-import CreateRestaurant from "./pages/CreateRestaurant/CreateRestaurant";
-import OwnerOrders from "./pages/OwnerOrders/OwnerOrders";
-import OwnerDashboard from "./pages/OwnerDashboard/OwnerDashboard";
-import OwnerRestaurantDetails from "./pages/OwnerRestaurantDetails/OwnerRestaurantDetails";
-import Register from "./pages/Register/Register";
-import ProtectedRoute from "./components/ProtectedRoute/ProtectedRoute";
-import LogoutButton from "./components/LogoutButton/LogoutButton";
-import CustomerProfile from "./pages/CustomerProfile/CustomerProfile";
-import Cart from "./pages/Cart/Cart";
-import OrderConfirmation from "./pages/OrderConfirmation/OrderConfirmation";
-import OrderHistory from "./pages/OrderHistory/OrderHistory";
 
-import "./App.css"
+/**
+ * Main application routing configuration.
+ *
+ * Routes are organized into:
+ *     - Public authentication routes.
+ *     - Administrator routes.
+ *     - Customer routes.
+ *     - Restaurant owner routes.
+ *
+ * Protected routes restrict frontend navigation
+ * according to the authenticated account's role.
+ *
+ * Backend authentication and authorization remain
+ * responsible for protecting persistent resources.
+ */
+
+
+import {
+    BrowserRouter,
+    Routes,
+    Route,
+} from "react-router-dom";
+
+
+// ============================================================
+// Public Authentication Pages
+// ============================================================
+
+import Login from "./pages/Login/Login";
+import Register from "./pages/Register/Register";
+
+
+// ============================================================
+// Administrator Pages
+// ============================================================
+
+import AdminDashboard from
+    "./pages/AdminDashboard/AdminDashboard";
+
+
+// ============================================================
+// Customer Pages
+// ============================================================
+
+import RestaurantList from
+    "./pages/RestaurantList/RestaurantList";
+
+import RestaurantDetails from
+    "./pages/RestaurantDetails/RestaurantDetails";
+
+import MenuItemDetails from
+    "./pages/MenuItemDetails/MenuItemDetails";
+
+import CustomerProfile from
+    "./pages/CustomerProfile/CustomerProfile";
+
+import Cart from "./pages/Cart/Cart";
+
+import OrderConfirmation from
+    "./pages/OrderConfirmation/OrderConfirmation";
+
+import OrderHistory from
+    "./pages/OrderHistory/OrderHistory";
+
+
+// ============================================================
+// Restaurant Owner and Shared Staff Pages
+// ============================================================
+
+import CreateRestaurant from
+    "./pages/CreateRestaurant/CreateRestaurant";
+
+import OwnerOrders from
+    "./pages/OwnerOrders/OwnerOrders";
+
+import OwnerDashboard from
+    "./pages/OwnerDashboard/OwnerDashboard";
+
+import OwnerRestaurantDetails from
+    "./pages/OwnerRestaurantDetails/OwnerRestaurantDetails";
+
+import EditMenuItem from
+    "./pages/EditMenuItem/EditMenuItem";
+
+import AddMenuItem from
+    "./pages/AddMenuItem/AddMenuItem";
+
+
+// ============================================================
+// Shared Authentication Components
+// ============================================================
+
+import ProtectedRoute from
+    "./components/ProtectedRoute/ProtectedRoute";
+
+import "./App.css";
+
+
+// ============================================================
+// Application Routing
+// ============================================================
 
 function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
+
+    return (
+        <BrowserRouter>
+
+            <Routes>
 
 
-        <Route
-            path="/register"
-            element={<Register />}
-        />
+                {/* ============================================
+                    Public Authentication Routes
+                    ============================================ */}
 
-        <Route 
-          path="/" 
-          element={<Login />} 
-        />
-
-
-        {/* Administrator routes */}
-        <Route
-            element={
-                <ProtectedRoute allowedRoles={["admin"]} />
-            }
-        >
-            <Route
-                path="/admin"
-                element={
-                    <main style={{ padding: "40px", textAlign: "left" }}>
-                        <LogoutButton />
-
-                        <h1>Administrator Dashboard</h1>
-
-                        <p>
-                            Administrator functionality coming soon.
-                        </p>
-                    </main>
-                }
-            />
-        </Route>
-
-
-        {/* Customer-only routes */}
-        <Route
-            element={
-                <ProtectedRoute allowedRoles={["customer"]} />
-            }
-        >
-
-            <Route
-                path="/cart"
-                element={<Cart />}
-            />
-
-            <Route
-                path="/orders"
-                element={<OrderHistory />}
-            />
-
-            <Route
-                path="/orders/:orderId"
-                element={<OrderConfirmation />}
-            />
-
-            <Route
-                path="/account"
-                element={<CustomerProfile />}
-            />
-
-            <Route
-                path="/restaurants"
-                element={<RestaurantList />}
-            />
-
-            <Route
-                path="/restaurants/:id"
-                element={<RestaurantDetails />}
-            />
-
-            <Route
-                path="/restaurants/:id/menu/:itemId"
-                element={<MenuItemDetails />}
-            />
-        </Route>
-
-
-
-        {/* Restaurant owner routes */}
-        <Route
-            element={
-                <ProtectedRoute
-                    allowedRoles={["restaurant_owner"]}
+                <Route
+                    path="/"
+                    element={<Login />}
                 />
-            }
-        >
-            <Route
-                path="/owner/restaurants"
-                element={<OwnerDashboard />}
-            />
 
-            <Route
-                path="/owner/restaurants/new"
-                element={<CreateRestaurant />}
-            />
+                <Route
+                    path="/register"
+                    element={<Register />}
+                />
 
-            <Route
-                path="/owner/restaurants/:id"
-                element={<OwnerRestaurantDetails />}
-            />
 
-            <Route
-                path="/owner/restaurants/:id/orders"
-                element={<OwnerOrders />}
-            />
+                {/* ============================================
+                    Administrator Routes
+                    ============================================ */}
 
-            <Route
-                path="/owner/restaurants/:id/menu/edit"
-                element={<EditMenuItem />}
-            />
+                <Route
+                    element={
+                        <ProtectedRoute
+                            allowedRoles={["admin"]}
+                        />
+                    }
+                >
 
-            <Route
-                path="/owner/restaurants/:id/menu/add"
-                element={<AddMenuItem />}
-            />
+                    <Route
+                        path="/admin"
+                        element={<AdminDashboard />}
+                    />
 
-            {/* Existing legacy menu routes */}
-            <Route path="/menu/edit" element={<EditMenuItem />} />
-            <Route path="/menu/add" element={<AddMenuItem />} />
-        </Route>
+                    <Route
+                        path="/admin/restaurants/:id/orders"
+                        element={
+                            <OwnerOrders isAdmin={true} />
+                        }
+                    />
 
-      </Routes>
-    </BrowserRouter>
-  )
+                </Route>
+
+
+                {/* ============================================
+                    Customer Routes
+                    ============================================ */}
+
+                <Route
+                    element={
+                        <ProtectedRoute
+                            allowedRoles={["customer"]}
+                        />
+                    }
+                >
+
+                    <Route
+                        path="/cart"
+                        element={<Cart />}
+                    />
+
+                    <Route
+                        path="/orders"
+                        element={<OrderHistory />}
+                    />
+
+                    <Route
+                        path="/orders/:orderId"
+                        element={<OrderConfirmation />}
+                    />
+
+                    <Route
+                        path="/account"
+                        element={<CustomerProfile />}
+                    />
+
+                    <Route
+                        path="/restaurants"
+                        element={<RestaurantList />}
+                    />
+
+                    <Route
+                        path="/restaurants/:id"
+                        element={<RestaurantDetails />}
+                    />
+
+                    <Route
+                        path="/restaurants/:id/menu/:itemId"
+                        element={<MenuItemDetails />}
+                    />
+
+                </Route>
+
+
+                {/* ============================================
+                    Restaurant Owner Routes
+                    ============================================ */}
+
+                <Route
+                    element={
+                        <ProtectedRoute
+                            allowedRoles={["restaurant_owner"]}
+                        />
+                    }
+                >
+
+                    <Route
+                        path="/owner/restaurants"
+                        element={<OwnerDashboard />}
+                    />
+
+                    <Route
+                        path="/owner/restaurants/new"
+                        element={<CreateRestaurant />}
+                    />
+
+                    <Route
+                        path="/owner/restaurants/:id"
+                        element={<OwnerRestaurantDetails />}
+                    />
+
+                    <Route
+                        path="/owner/restaurants/:id/orders"
+                        element={<OwnerOrders />}
+                    />
+
+                    <Route
+                        path="/owner/restaurants/:id/menu/edit"
+                        element={<EditMenuItem />}
+                    />
+
+                    <Route
+                        path="/owner/restaurants/:id/menu/add"
+                        element={<AddMenuItem />}
+                    />
+
+                    {/* Legacy menu routes */}
+                    <Route
+                        path="/menu/edit"
+                        element={<EditMenuItem />}
+                    />
+
+                    <Route
+                        path="/menu/add"
+                        element={<AddMenuItem />}
+                    />
+
+                </Route>
+
+            </Routes>
+
+        </BrowserRouter>
+    );
 }
+
 
 export default App;

@@ -11,6 +11,7 @@ import {
     render,
     screen,
     waitFor,
+    within,
 } from "@testing-library/react";
 
 import userEvent from "@testing-library/user-event";
@@ -36,12 +37,20 @@ import {
     getOrderStatus,
 } from "../api/orders";
 
+import { getOrderDeliveries } from "../api/deliveries";
+
 // Mock the order API so no backend is required.
 vi.mock("../api/orders", () => ({
     getOrder: vi.fn(),
     getOrderHistory: vi.fn(),
     getOrderStatus: vi.fn(),
     checkout: vi.fn(),
+}));
+
+// Mock the delivery API so order status tests remain
+// independent of delivery retrieval and authentication.
+vi.mock("../api/deliveries", () => ({
+    getOrderDeliveries: vi.fn(),
 }));
 
 function makeOrder(overrides = {}) {
@@ -94,6 +103,10 @@ function renderOrderHistory() {
 
 beforeEach(() => {
     vi.resetAllMocks();
+
+    // Orders have no associated deliveries by default
+    // unless a test explicitly specifies otherwise.
+    getOrderDeliveries.mockResolvedValue([]);
 });
 
 describe("Order status labels", () => {
@@ -338,5 +351,352 @@ describe("Order details status", () => {
         });
 
         expect(screen.getByText("Ready")).toBeInTheDocument();
+    });
+});
+
+
+// ============================================================
+// Customer Delivery Tracking Integration
+// ============================================================
+
+/**
+ * Construct a delivery associated with the default
+ * customer order used throughout this test module.
+ */
+function makeDelivery(overrides = {}) {
+
+    return {
+        id: "delivery-1",
+        order_id: "order-123",
+        driver_id: "driver-1",
+        status: "assigned",
+        created_at: "2026-12-04T18:00:00Z",
+        updated_at: "2026-12-04T18:30:00Z",
+        delivered_at: null,
+        ...overrides,
+    };
+}
+
+
+describe("Customer order delivery integration", () => {
+
+    test("displays tracking on the individual order page", async () => {
+
+        getOrder.mockResolvedValue(makeOrder());
+
+        getOrderStatus.mockResolvedValue({
+            id: "order-123",
+            status: "confirmed",
+        });
+
+        renderOrderDetails();
+
+        expect(
+            await screen.findByRole("region", {
+                name: "Delivery tracking",
+            })
+        ).toBeInTheDocument();
+
+        await screen.findByText(
+            "No delivery arranged yet"
+        );
+
+        expect(
+            getOrderDeliveries
+        ).toHaveBeenCalledWith("order-123");
+    });
+
+
+    test("displays the associated delivery status alongside order information", async () => {
+
+        getOrder.mockResolvedValue(
+            makeOrder({
+                status: "ready",
+            })
+        );
+
+        getOrderStatus.mockResolvedValue({
+            id: "order-123",
+            status: "ready",
+        });
+
+        getOrderDeliveries.mockResolvedValue([
+            makeDelivery(),
+        ]);
+
+        renderOrderDetails();
+
+        expect(
+            await screen.findByText("Ready")
+        ).toHaveClass("order-status-ready");
+
+        const tracking = await screen.findByRole(
+            "region",
+            {
+                name: "Delivery tracking",
+            }
+        );
+
+        expect(
+            await within(tracking).findByText(
+                "Driver assigned"
+            )
+        ).toBeInTheDocument();
+    });
+
+
+    test("refreshing delivery tracking also refreshes the order status", async () => {
+
+        const user = userEvent.setup();
+
+        getOrder.mockResolvedValue(
+            makeOrder({
+                status: "ready",
+            })
+        );
+
+        getOrderStatus
+            .mockResolvedValueOnce({
+                id: "order-123",
+                status: "ready",
+            })
+            .mockResolvedValueOnce({
+                id: "order-123",
+                status: "out_for_delivery",
+            });
+
+        getOrderDeliveries
+            .mockResolvedValueOnce([
+                makeDelivery(),
+            ])
+            .mockResolvedValueOnce([
+                makeDelivery({
+                    status: "out_for_delivery",
+                }),
+            ]);
+
+        const {
+            container,
+        } = renderOrderDetails();
+
+        await screen.findByText("Driver assigned");
+
+        await user.click(
+            screen.getByRole("button", {
+                name: "Refresh tracking",
+            })
+        );
+
+        await waitFor(() => {
+
+            expect(
+                container.querySelector(
+                    ".order-status-badge"
+                )
+            ).toHaveTextContent("Out for delivery");
+
+            expect(
+                container.querySelector(
+                    ".delivery-status-badge"
+                )
+            ).toHaveTextContent("Out for delivery");
+        });
+
+        expect(
+            getOrderDeliveries
+        ).toHaveBeenCalledTimes(2);
+
+        expect(
+            getOrderStatus
+        ).toHaveBeenCalledTimes(2);
+    });
+
+
+    test("displays completed delivery information after refresh", async () => {
+
+        const user = userEvent.setup();
+
+        getOrder.mockResolvedValue(
+            makeOrder({
+                status: "out_for_delivery",
+            })
+        );
+
+        getOrderStatus
+            .mockResolvedValueOnce({
+                id: "order-123",
+                status: "out_for_delivery",
+            })
+            .mockResolvedValueOnce({
+                id: "order-123",
+                status: "delivered",
+            });
+
+        getOrderDeliveries
+            .mockResolvedValueOnce([
+                makeDelivery({
+                    status: "out_for_delivery",
+                }),
+            ])
+            .mockResolvedValueOnce([
+                makeDelivery({
+                    status: "delivered",
+                    delivered_at: "2026-12-04T19:00:00Z",
+                }),
+            ]);
+
+        const {
+            container,
+        } = renderOrderDetails();
+
+        await screen.findByText(
+            "Your order is on its way."
+        );
+
+        await user.click(
+            screen.getByRole("button", {
+                name: "Refresh tracking",
+            })
+        );
+
+        expect(
+            await screen.findByText("Delivered at")
+        ).toBeInTheDocument();
+
+        await waitFor(() => {
+
+            expect(
+                container.querySelector(
+                    ".order-status-badge"
+                )
+            ).toHaveTextContent("Delivered");
+
+            expect(
+                container.querySelector(
+                    ".delivery-status-badge"
+                )
+            ).toHaveTextContent("Delivered");
+        });
+    });
+
+
+    test("preserves order details when delivery retrieval fails", async () => {
+
+        getOrder.mockResolvedValue(
+            makeOrder({
+                status: "ready",
+            })
+        );
+
+        getOrderStatus.mockResolvedValue({
+            id: "order-123",
+            status: "ready",
+        });
+
+        getOrderDeliveries.mockRejectedValue(
+            new Error("Delivery retrieval failed")
+        );
+
+        renderOrderDetails();
+
+        const tracking = await screen.findByRole(
+            "region",
+            {
+                name: "Delivery tracking",
+            }
+        );
+
+        expect(
+            await within(tracking).findByRole("alert")
+        ).toHaveTextContent(
+            "Delivery retrieval failed"
+        );
+
+        expect(
+            screen.getByText("Order ID: order-123")
+        ).toBeInTheDocument();
+
+        expect(
+            screen.getByText("Margherita Pizza")
+        ).toBeInTheDocument();
+
+        expect(
+            screen.getByText("Ready")
+        ).toBeInTheDocument();
+    });
+
+
+    test("does not retrieve deliveries when order retrieval fails", async () => {
+
+        getOrder.mockRejectedValue(
+            new Error("Order not found")
+        );
+
+        getOrderStatus.mockRejectedValue(
+            new Error("Order not found")
+        );
+
+        renderOrderDetails();
+
+        expect(
+            await screen.findByRole("alert")
+        ).toHaveTextContent("Order not found");
+
+        expect(
+            screen.queryByRole("region", {
+                name: "Delivery tracking",
+            })
+        ).not.toBeInTheDocument();
+
+        expect(
+            getOrderDeliveries
+        ).not.toHaveBeenCalled();
+    });
+
+
+    test("does not expose delivery management controls to customers", async () => {
+
+        getOrder.mockResolvedValue(
+            makeOrder({
+                status: "ready",
+            })
+        );
+
+        getOrderStatus.mockResolvedValue({
+            id: "order-123",
+            status: "ready",
+        });
+
+        getOrderDeliveries.mockResolvedValue([
+            makeDelivery(),
+        ]);
+
+        renderOrderDetails();
+
+        await screen.findByText("Driver assigned");
+
+        expect(
+            screen.queryByRole("region", {
+                name: "Delivery management",
+            })
+        ).not.toBeInTheDocument();
+
+        expect(
+            screen.queryByRole("button", {
+                name: "Assign driver",
+            })
+        ).not.toBeInTheDocument();
+
+        expect(
+            screen.queryByRole("button", {
+                name: "Dispatch delivery",
+            })
+        ).not.toBeInTheDocument();
+
+        expect(
+            screen.queryByRole("button", {
+                name: "Complete delivery",
+            })
+        ).not.toBeInTheDocument();
     });
 });

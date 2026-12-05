@@ -1,0 +1,72 @@
+
+/*
+ * Delivery status badge styling.
+ *
+ * Colours follow the existing order status presentation
+ * conventions while distinguishing delivery-specific
+ * lifecycle stages.
+ */
+
+
+/* ============================================================
+   Base Badge Styling
+   ============================================================ */
+
+.delivery-status-badge {
+    display: inline-block;
+
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.5;
+
+    background: #e5e7eb;
+    color: #374151;
+}
+
+
+/* ============================================================
+   Active Delivery Statuses
+   ============================================================ */
+
+.delivery-status-pending {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.delivery-status-assigned {
+    background: #e0e7ff;
+    color: #3730a3;
+}
+
+.delivery-status-out_for_delivery {
+    background: #cffafe;
+    color: #155e75;
+}
+
+
+/* ============================================================
+   Terminal Delivery Statuses
+   ============================================================ */
+
+.delivery-status-delivered {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.delivery-status-cancelled {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+
+/* ============================================================
+   Unknown Delivery Status
+   ============================================================ */
+
+.delivery-status-unknown {
+    background: #e5e7eb;
+    color: #374151;
+}
