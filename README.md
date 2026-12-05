@@ -43,6 +43,23 @@ Install the following before running the project:
 - Node.js and npm
 - Git
 
+## Milestone 3 – Docker Deployment
+
+The application is packaged as two Docker images for easy deployment.
+
+### Download the images
+- Frontend: [[frontend-m3.tar link]](https://drive.google.com/file/d/1nUDO5FRQYDdl6m9D4bx1g__DJX-VopYP/view?usp=drive_link)
+- Backend: [[backend-m3.tar link]](https://drive.google.com/file/d/1ixt7swpnn-_qLjBovDzdiTjm2l7o3l4S/view?usp=drive_link)
+
+### Load and run
+```bash
+# Load the images
+docker load -i frontend-m3.tar
+docker load -i backend-m3.tar
+
+# Start the application
+docker compose up
+
 ## Installation and Setup
 ### 1. Clone the Repository
 Open a terminal and run:
