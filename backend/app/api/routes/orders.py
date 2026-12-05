@@ -37,6 +37,7 @@ from app.schemas.order import OrderStatusResponse, OrderStatusUpdate
 from app.services.order_service import (
     get_order,
     get_order_status,
+    InvalidStatusTransitionError,
     get_orders_by_customer,
     staff_can_manage_order,
     update_order_status,
@@ -190,6 +191,9 @@ def change_order_status(
         403: The user is not a restaurant owner or admin, or is
             an owner of a different restaurant than the order's.
         404: The requested order does not exist.
+        409: The order cannot move to the requested status from
+            its current one (a skipped step, a step backwards,
+            or an order that is already delivered or cancelled).
         422: The requested status is not a supported status.
 
     Only an admin, or the owner of the restaurant the order
@@ -206,6 +210,14 @@ def change_order_status(
             )
 
         return update_order_status(order_id, update.status)
+
+    # This must come before the ValueError handler because an
+    # invalid transition is also a kind of ValueError.
+    except InvalidStatusTransitionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
 
     except ValueError as error:
         raise HTTPException(
