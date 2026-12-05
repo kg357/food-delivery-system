@@ -173,3 +173,25 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - Influence: Helped with code generation, reusing the status rules from K2 so cancellation cannot disagree with them, and following the structure and style of the team's existing route / service / repository layers and test fixtures. I chose the task breakdown (K3.1-K3.9), agreed the rules before they were written (only placed and confirmed orders can be cancelled, only the customer who placed the order may cancel it, cancelled orders stay in order history, ineligible orders return 409), and ran the tests.
 - Validation: `python -m pytest` passes locally (908 passed) and `npx vitest run` passes locally (175 passed). GitHub Actions to confirm on the pull request.
 - PR or commit: Closes the K3 story and its tasks K3.1-K3.9
+
+## Entry 17 — Business reporting backend (Epic 11)
+
+- Student(s): Kiran Grewal
+- Artifact: `backend/app/services/report_service.py`, `backend/tests/service/test_report_service.py`, `backend/tests/routes/test_report_routes.py`
+- Label: AI-GENERATED
+- AI tool: ChatGPT
+- Purpose: Assist with the implementation of automated backend tests for revenue reports, item popularity reports, and order statistics.
+- Influence: AI assisted with task breakdown, implementation guidance, code explanations, and test generation. 
+- Validation: Ran the backend pytest suite locally (369 tests passed, including 23 reporting tests). Manually verified the three reporting endpoints through Swagger using an administrator account.
+- PR or commit: Closes tasks M1.1-M1.7, M2.1-M2.4, and M3.1-M3.5.
+
+## Entry 18 — Business reporting frontend (Epic 11)
+
+- Student(s): Kiran Grewal
+- Artifact: `frontend/src/api/reports.js`, `frontend/src/pages/AdminDashboard/`, `frontend/src/App.jsx`, `frontend/src/tests/AdminDashboard.test.jsx`
+- Label: AI-GENERATED
+- AI tool: ChatGPT
+- Purpose: Generate the reporting administrator dashboard, dashboard styling, route integration, and automated frontend tests.
+- Influence: AI generated code and provided implementation guidance and explanations, following the team's existing React frontend and authentication structure.
+- Validation: Ran `npx vitest run src/tests/AdminDashboard.test.jsx` locally (5 tests passed). Ran the full frontend test suite using `npx vitest run` (180 tests passed across 24 test files).
+- PR or commit: Closes tasks M1.8-M1.10, M2.5-M2.7, and M3.6-M3.8.

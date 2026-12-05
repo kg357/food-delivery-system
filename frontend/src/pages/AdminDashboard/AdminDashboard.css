@@ -1,0 +1,44 @@
+.admin-dashboard {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 40px;
+    text-align: left;
+}
+
+.admin-dashboard section {
+    margin-top: 30px;
+    padding: 24px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    overflow-x: auto;
+}
+
+.admin-dashboard h2 {
+    margin-top: 0;
+    margin-bottom: 20px;
+}
+
+.admin-dashboard table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.admin-dashboard th,
+.admin-dashboard td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.admin-dashboard th {
+    background-color: #f5f5f5;
+    color: #333;
+}
+
+.admin-dashboard tr:hover td {
+    background-color: rgba(128, 128, 128, 0.08);
+}
+
+.admin-dashboard [role="alert"] {
+    color: #dc2626;
+}
