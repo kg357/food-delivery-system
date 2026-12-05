@@ -26,7 +26,11 @@
 - Edit existing menu items, including their price, description, and availability.
 
 ### Administrative Features
-An administrator demonstration entry point is included, but administrative functionality has not yet been implemented.
+- Access an administrator-only reporting dashboard.
+- View revenue grouped by restaurant.
+- View the most ordered menu items ranked by quantity.
+- View order counts grouped by status.
+- View empty report datasets and appropriate error messages.
 
 ### Current Scope and Limitations
 - **Authentication:** Real authentication and account management have not been implemented. Demonstration roles are used for frontend navigation.
@@ -152,6 +156,7 @@ Pydantic schemas define the structure and validation requirements for restaurant
 This separation helps keep the application maintainable, testable, and easier to extend.
 
 ## API Endpoints
+
 ### Health
 | Method | Endpoint | Description |
 |---|---|---|
@@ -207,6 +212,31 @@ GET /restaurants?cuisine=Italian&min_rating=4
 
 Menu retrieval includes both available and unavailable items.
 An existing restaurant with no menu items returns an empty list.
+
+
+
+### Business Reports
+
+All reporting endpoints require authentication with the administrator role.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/reports/revenue` | Retrieve revenue grouped by restaurant |
+| GET | `/reports/menu-items` | Retrieve menu items ranked by quantity ordered |
+| GET | `/reports/orders` | Retrieve order counts grouped by status |
+
+Reporting rules:
+- Revenue calculations include only delivered orders.
+- Restaurants without delivered orders have zero revenue.
+- Menu item popularity excludes cancelled orders.
+- Menu items are ranked by quantity ordered in descending order.
+- Ties are resolved by restaurant ID and then menu item ID in ascending order.
+- Order statistics include all persisted orders grouped by status.
+- Reports are read-only and do not modify persisted data.
+- Empty datasets are handled without errors.
+
+Administrators can access all three reports through the frontend at `/admin`.
+
 
 ### HTTP Status Codes
 | Code | Meaning |
@@ -300,12 +330,27 @@ The tests cover:
 - Repository JSON persistence.
 - Request validation and invalid-data scenarios.
 - Missing restaurants and menu items.
+- Revenue calculations grouped by restaurant.
+- Restaurants with no delivered orders.
+- Menu item popularity calculations and deterministic tie handling.
+- Order counts grouped by status.
+- Empty reporting datasets.
+- Administrator authorization for reporting endpoints.
 
 Shared fixtures are defined in `conftest.py`.
 
 Repository and service tests use temporary JSON files where appropriate, preventing test operations from modifying the committed development data.
 
 ### Frontend Tests
+
+The administrator dashboard tests cover revenue reporting, menu item popularity, order statistics, empty datasets, and API error handling.
+
+Reporting test files:
+- `backend/tests/service/test_report_service.py`
+- `backend/tests/routes/test_report_routes.py`
+- `frontend/src/tests/AdminDashboard.test.jsx`
+
+
 From the `frontend` directory, run:
 ```bash
 npx vitest run
@@ -325,6 +370,7 @@ npm run build
 ```
 
 ## Repository Structure
+
 ```text
 food-delivery-system/
 ├── .github/
@@ -343,7 +389,8 @@ food-delivery-system/
 │   │   │       ├── cart.py
 │   │   │       ├── checkout.py
 │   │   │       ├── customers.py
-│   │   │       └── orders.py
+│   │   │       ├── orders.py
+│   │   │       └── report.py
 │   │   ├── core/
 │   │   │   ├── config.py
 │   │   │   ├── identifiers.py
@@ -361,7 +408,8 @@ food-delivery-system/
 │   │   │   ├── auth.py
 │   │   │   ├── cart.py
 │   │   │   ├── customer.py
-│   │   │   └── order.py
+│   │   │   ├── order.py
+│   │   │   └── report.py
 │   │   ├── scrum/
 │   │   │   ├── 09-29-lab-minutes.md
 │   │   │   ├── 10-01-meeting-minutes.md
@@ -375,7 +423,8 @@ food-delivery-system/
 │   │   │   ├── customer_service.py
 │   │   │   ├── menu_service.py
 │   │   │   ├── order_service.py
-│   │   │   └── restaurant_service.py
+│   │   │   ├── restaurant_service.py
+│   │   │   └── report_service.py
 │   │   └── main.py
 │   ├── data/
 │   │   ├── carts.json
@@ -387,8 +436,10 @@ food-delivery-system/
 │   │   ├── conftest.py
 │   │   ├── repository/
 │   │   ├── routes/
+│   │   │   └── test_report_routes.py
 │   │   ├── schemas_identifiers/
 │   │   └── service/
+│   │       └── test_report_service.py
 │   ├── pytest.ini
 │   └── requirements.txt
 ├── docs/
@@ -397,10 +448,15 @@ food-delivery-system/
 │   ├── public/
 │   ├── src/
 │   │   ├── api/
+│   │   │   └── reports.js
 │   │   ├── assets/
 │   │   ├── components/
 │   │   ├── pages/
+│   │   │   └── AdminDashboard/
+│   │   │       ├── AdminDashboard.jsx
+│   │   │       └── AdminDashboard.css
 │   │   ├── tests/
+│   │   │   └── AdminDashboard.test.jsx
 │   │   ├── App.css
 │   │   ├── App.jsx
 │   │   ├── App.test.jsx
