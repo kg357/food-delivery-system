@@ -8,6 +8,10 @@ with IDs already present in restaurant storage.
 Owner, order, cart, and customer IDs are generated as UUID
 strings, providing identifiers that are extremely unlikely
 to collide.
+
+Owner, order, delivery, cart, and customer IDs are
+generated as UUID strings, providing identifiers that
+are extremely unlikely to collide.
 """
 
 
@@ -67,6 +71,20 @@ def generate_owner_id() -> str:
 def generate_order_id() -> str:
     """
     Generate a unique order identifier.
+
+    Returns:
+        A UUID version 4 represented as a string.
+    """
+    return str(uuid4())
+
+
+# ============================================================
+# Delivery ID Generation
+# ============================================================
+
+def generate_delivery_id() -> str:
+    """
+    Generate a unique delivery identifier.
 
     Returns:
         A UUID version 4 represented as a string.
