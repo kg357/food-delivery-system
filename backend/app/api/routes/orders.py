@@ -35,10 +35,12 @@ from app.api.dependencies import (
 )
 from app.schemas.order import OrderStatusResponse, OrderStatusUpdate
 from app.services.order_service import (
+    InvalidStatusTransitionError,
+    can_view_restaurant_orders,
     get_order,
     get_order_status,
-    InvalidStatusTransitionError,
     get_orders_by_customer,
+    get_orders_by_restaurant,
     staff_can_manage_order,
     update_order_status,
 )
@@ -224,6 +226,56 @@ def change_order_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(error),
         ) from error
+
+
+# ============================================================
+# Restaurant Order Retrieval (Staff)
+# ============================================================
+
+@router.get("/restaurants/{restaurant_id}/orders")
+def restaurant_orders(
+    restaurant_id: int,
+    user: dict = Depends(  # noqa: B008
+        require_role(RESTAURANT_OWNER, ADMIN)
+    ),
+):
+    """
+    Retrieve the orders placed with a restaurant.
+
+    Args:
+        restaurant_id: Identifier of the restaurant.
+        user: Authenticated staff member's account information.
+
+    Returns:
+        A list of the restaurant's orders, each with a status.
+        An empty list if the restaurant has no orders.
+
+    HTTP Responses:
+        200: The orders were retrieved.
+        401: Authentication credentials are missing or invalid.
+        403: The user is a customer, or an owner of a different
+            restaurant.
+        404: The restaurant does not exist.
+
+    Only an admin, or the restaurant's own owner, may view
+    its orders.
+    """
+
+    allowed = can_view_restaurant_orders(restaurant_id, user)
+
+    if allowed is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Restaurant not found",
+        )
+
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to view these orders.",
+        )
+
+    return get_orders_by_restaurant(restaurant_id)
 
 
 # ============================================================

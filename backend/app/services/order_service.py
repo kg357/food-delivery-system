@@ -6,6 +6,7 @@ The order service is responsible for:
     - Retrieving individual orders by their identifiers.
     - Retrieving all orders associated with a customer.
     - Retrieving the current status of an order.
+    - Retrieving the orders placed with a restaurant.
     - Changing an order's status when the change is allowed.
     - Deciding which staff may manage an order.
     - Handling requests for nonexistent orders.
@@ -23,6 +24,7 @@ from app.core.roles import ADMIN, RESTAURANT_OWNER
 from app.repositories.order_repository import (
     load_order_by_id,
     load_orders_by_customer,
+    load_orders_by_restaurant,
     update_order_status as save_order_status,
 )
 from app.repositories.restaurant_repository import (
@@ -238,6 +240,62 @@ def staff_can_manage_order(order: dict, user: dict) -> bool:
 
     return (
         restaurant is not None
+        and restaurant["owner_id"] == user["id"]
+    )
+
+
+# ============================================================
+# Restaurant Order Retrieval
+# ============================================================
+
+def get_orders_by_restaurant(restaurant_id: int) -> list:
+    """
+    Retrieve all orders placed with a restaurant.
+
+    Args:
+        restaurant_id: Identifier of the restaurant.
+
+    Returns:
+        A list of order dictionaries for the restaurant, each
+        with a status. An empty list if there are none.
+
+    The caller is responsible for verifying that the requesting
+    user may see this restaurant's orders.
+    """
+
+    return [
+        _with_default_status(order)
+        for order in load_orders_by_restaurant(restaurant_id)
+    ]
+
+
+def can_view_restaurant_orders(
+    restaurant_id: int,
+    user: dict,
+) -> bool | None:
+    """
+    Decide whether a staff member may see a restaurant's orders.
+
+    Args:
+        restaurant_id: Identifier of the restaurant.
+        user: The authenticated user's account information.
+
+    Returns:
+        None if the restaurant does not exist. Otherwise True
+        for an admin or the restaurant's owner, and False for
+        everyone else.
+    """
+
+    restaurant = load_restaurant_by_id(restaurant_id)
+
+    if restaurant is None:
+        return None
+
+    if user["role"] == ADMIN:
+        return True
+
+    return (
+        user["role"] == RESTAURANT_OWNER
         and restaurant["owner_id"] == user["id"]
     )
 

@@ -50,6 +50,7 @@ import app.services.order_service as order_service
 from app.repositories.order_repository import (
     load_order_by_id,
     load_orders_by_customer,
+    load_orders_by_restaurant,
     update_order_status,
 )
 from app.repositories.restaurant_repository import (
@@ -219,6 +220,22 @@ def isolated_order_storage(
         order_service,
         "load_orders_by_customer",
         isolated_load_customer_orders,
+    )
+
+    def isolated_load_restaurant_orders(restaurant_id):
+        """
+        Retrieve restaurant-specific orders from test storage.
+        """
+
+        return load_orders_by_restaurant(
+            restaurant_id,
+            path=orders_file,
+        )
+
+    monkeypatch.setattr(
+        order_service,
+        "load_orders_by_restaurant",
+        isolated_load_restaurant_orders,
     )
 
     def isolated_save_status(order_id, status):

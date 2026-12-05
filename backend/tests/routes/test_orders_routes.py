@@ -782,3 +782,92 @@ def test_other_owner_is_allowed_for_their_own_restaurant(
 
     assert response.status_code == 200
 
+
+# ============================================================
+# Restaurant Order Retrieval (Staff)
+# ============================================================
+
+def test_owner_sees_their_restaurants_orders(
+    owner_client,
+    order_data,
+):
+    response = owner_client.get("/restaurants/1/orders")
+
+    assert response.status_code == 200
+    assert response.json() == [order_data[0]]
+
+
+def test_restaurant_orders_only_include_that_restaurant(
+    order_client_factory,
+    order_data,
+):
+    owner2 = order_client_factory(
+        user_id="owner2",
+        role="restaurant_owner",
+    )
+
+    response = owner2.get("/restaurants/2/orders")
+
+    assert response.status_code == 200
+    assert [o["id"] for o in response.json()] == ["order-2", "order-3"]
+
+
+def test_admin_can_see_any_restaurants_orders(order_client_factory):
+    admin = order_client_factory(user_id="admin-1", role="admin")
+
+    response = admin.get("/restaurants/2/orders")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 2
+
+
+def test_restaurant_with_no_orders_returns_empty_list(
+    order_client_factory,
+):
+    owner3 = order_client_factory(
+        user_id="owner3",
+        role="restaurant_owner",
+    )
+
+    response = owner3.get("/restaurants/3/orders")
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_restaurant_orders_show_placed_for_older_orders(
+    owner_client,
+    populated_order_storage,
+):
+    write_orders(populated_order_storage, [make_status_order()])
+
+    response = owner_client.get("/restaurants/1/orders")
+
+    assert response.json()[0]["status"] == "placed"
+
+
+def test_owner_cannot_see_another_restaurants_orders(owner_client):
+    response = owner_client.get("/restaurants/2/orders")
+
+    assert response.status_code == 403
+
+
+def test_customer_cannot_see_restaurant_orders(customer_client):
+    response = customer_client.get("/restaurants/1/orders")
+
+    assert response.status_code == 403
+
+
+def test_restaurant_orders_require_authentication(order_routes_client):
+    response = order_routes_client.get("/restaurants/1/orders")
+
+    assert response.status_code == 401
+
+
+def test_restaurant_orders_return_404_for_missing_restaurant(
+    owner_client,
+):
+    response = owner_client.get("/restaurants/999/orders")
+
+    assert response.status_code == 404
+
