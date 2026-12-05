@@ -1,4 +1,3 @@
-
 """
 Tests for application identifier generation utilities.
 
@@ -7,8 +6,8 @@ These tests verify:
     - Restaurant identifiers do not conflict with existing IDs.
     - Restaurant identifier generation begins at 1.
     - Unused restaurant identifiers are reused when available.
-    - Owner, customer, order, and cart identifiers are valid
-      version 4 UUID strings.
+    - Owner, customer, order, cart, and delivery identifiers
+      are valid version 4 UUID strings.
     - Repeated UUID generation produces distinct identifiers.
 
 Restaurant identifiers use sequential allocation based on
@@ -28,6 +27,7 @@ import pytest
 from app.core.identifiers import (
     generate_cart_id,
     generate_customer_id,
+    generate_delivery_id,
     generate_order_id,
     generate_owner_id,
     generate_restaurant_id,
@@ -135,6 +135,7 @@ def test_generate_restaurant_id_handles_unordered_records():
     assert new_id == 4
 
 
+
 # ============================================================
 # UUID Identifier Generation
 # ============================================================
@@ -146,12 +147,14 @@ def test_generate_restaurant_id_handles_unordered_records():
         generate_customer_id,
         generate_order_id,
         generate_cart_id,
+        generate_delivery_id,
     ],
     ids=[
         "owner",
         "customer",
         "order",
         "cart",
+        "delivery",
     ],
 )
 def test_generate_identifier_returns_uuid_string(generator):
@@ -162,7 +165,7 @@ def test_generate_identifier_returns_uuid_string(generator):
     containing a valid version 4 UUID.
 
     Parametrization applies the same identifier requirements
-    to owners, customers, orders, and shopping carts.
+    to owners, customers, orders, shopping carts, and deliveries.
     """
 
     identifier = generator()
@@ -182,12 +185,14 @@ def test_generate_identifier_returns_uuid_string(generator):
         generate_customer_id,
         generate_order_id,
         generate_cart_id,
+        generate_delivery_id,
     ],
     ids=[
         "owner",
         "customer",
         "order",
         "cart",
+        "delivery",
     ],
 )
 def test_generate_identifiers_are_distinct(generator):
@@ -203,34 +208,3 @@ def test_generate_identifiers_are_distinct(generator):
     second_id = generator()
 
     assert first_id != second_id
-
-
-def test_generate_owner_id_does_not_match_existing_ids():
-    """
-    Verify that a generated owner identifier differs from
-    the identifiers in the existing sample owner collection.
-
-    Owner identifier generation does not inspect persistent
-    records. Instead, it relies on random UUID generation
-    to make identifier collisions extremely unlikely.
-    """
-
-    existing_owners = [
-        {
-            "id": "owner1",
-            "name": "Owner A",
-        },
-        {
-            "id": "owner2",
-            "name": "Owner B",
-        },
-    ]
-
-    new_id = generate_owner_id()
-
-    existing_ids = {
-        owner["id"]
-        for owner in existing_owners
-    }
-
-    assert new_id not in existing_ids

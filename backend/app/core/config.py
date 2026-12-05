@@ -42,6 +42,9 @@ MENU_ITEMS_FILE = DATA_DIR / "menu_items.json"
 # Order records, including customer information and order details.
 ORDERS_FILE = DATA_DIR / "orders.json"
 
+# Delivery records associated with customer orders.
+DELIVERIES_FILE = DATA_DIR / "deliveries.json"
+
 # Active shopping carts associated with customers.
 CARTS_FILE = DATA_DIR / "carts.json"
 

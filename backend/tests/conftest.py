@@ -530,6 +530,136 @@ def orders_file(tmp_path):
     return path
 
 
+
+# ============================================================
+# Sample Delivery Data
+# ============================================================
+
+@pytest.fixture
+def delivery_data():
+    """
+    Provide sample delivery records in different states.
+
+    Order 1 has a historical cancelled delivery and a
+    currently assigned delivery.
+
+    Order 2 has a completed delivery.
+
+    Order 3 has a pending delivery without an assigned
+    driver.
+
+    Order 4 intentionally has no associated deliveries.
+
+    This arrangement supports delivery retrieval, order
+    filtering, driver filtering, and active delivery tests.
+    """
+
+    return [
+        {
+            "id": "delivery-1",
+            "order_id": "order-1",
+            "driver_id": None,
+            "status": "cancelled",
+            "created_at": "2026-01-01T10:00:00Z",
+            "updated_at": "2026-01-01T10:05:00Z",
+            "delivered_at": None,
+        },
+        {
+            "id": "delivery-2",
+            "order_id": "order-1",
+            "driver_id": "driver-1",
+            "status": "assigned",
+            "created_at": "2026-01-01T10:10:00Z",
+            "updated_at": "2026-01-01T10:15:00Z",
+            "delivered_at": None,
+        },
+        {
+            "id": "delivery-3",
+            "order_id": "order-2",
+            "driver_id": "driver-2",
+            "status": "delivered",
+            "created_at": "2026-01-01T11:00:00Z",
+            "updated_at": "2026-01-01T11:30:00Z",
+            "delivered_at": "2026-01-01T11:30:00Z",
+        },
+        {
+            "id": "delivery-4",
+            "order_id": "order-3",
+            "driver_id": None,
+            "status": "pending",
+            "created_at": "2026-01-01T12:00:00Z",
+            "updated_at": "2026-01-01T12:00:00Z",
+            "delivered_at": None,
+        },
+    ]
+
+
+# ============================================================
+# Temporary Delivery Storage
+# ============================================================
+
+@pytest.fixture
+def deliveries_file(tmp_path, monkeypatch):
+    """
+    Create and configure isolated delivery storage.
+
+    Args:
+        tmp_path: Isolated temporary directory for the test.
+        monkeypatch: Fixture for temporarily replacing
+            configuration attributes.
+
+    Returns:
+        Path to the temporary delivery JSON file.
+
+    Delivery storage is initialized with an empty collection.
+
+    Repository functions resolve the configured storage
+    path at runtime, allowing config.DELIVERIES_FILE to
+    be temporarily redirected.
+
+    Pytest restores the original configuration after
+    each test.
+    """
+
+    path = tmp_path / "deliveries.json"
+
+    path.write_text(
+        "[]",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        config,
+        "DELIVERIES_FILE",
+        path,
+    )
+
+    return path
+
+
+@pytest.fixture
+def populated_delivery_storage(
+    deliveries_file,
+    delivery_data,
+):
+    """
+    Populate isolated delivery storage with sample records.
+
+    The shared deliveries_file fixture begins with an
+    empty JSON collection.
+
+    This fixture adds records required for retrieval,
+    filtering, persistence, and update tests.
+    """
+
+    deliveries_file.write_text(
+        json.dumps(delivery_data),
+        encoding="utf-8",
+    )
+
+    return deliveries_file
+
+
 # ============================================================
 # FastAPI Test Clients
 # ============================================================
