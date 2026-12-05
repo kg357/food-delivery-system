@@ -141,3 +141,13 @@ This is the team's shared record of AI contributions to project artifacts. Add a
 - Validation: `python -m pytest` passes locally (402 passed) and `npx vitest run` passes locally (115 passed); the frontend builds with `vite build`. GitHub Actions to confirm on the pull request.
 - PR or commit: Closes issues #255 and its tasks #256-#263 (K1.1-K1.8)
 
+## Entry 14 - Backend Refactoring
+
+- Student: Trinity
+- Artifact: backend/(everything)
+- Label: AI-GENERATED
+- AI Tool: OpenAI
+- Purpose: Add comments to the existing backend content. 
+- Influence: Made the repository more readable for group members.
+- Validation: Reran test suite after each section of the refactor.
+- PR or commit: #226
