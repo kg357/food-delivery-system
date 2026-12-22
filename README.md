@@ -48,14 +48,14 @@ Install the following before running the project:
 The application is packaged as two Docker images for easy deployment.
 
 ### Download the images
-- Frontend: [[frontend-m3.tar link]](https://drive.google.com/file/d/1nUDO5FRQYDdl6m9D4bx1g__DJX-VopYP/view?usp=drive_link)
-- Backend: [[backend-m3.tar link]](https://drive.google.com/file/d/1ixt7swpnn-_qLjBovDzdiTjm2l7o3l4S/view?usp=drive_link)
+- Frontend: [[frontend-m3-amd64.tar]](https://drive.google.com/file/d/1mrRpmWW7JauqkpYK_b94CAyWRb_6Jhhn/view?usp=drive_link)
+- Backend: [backend-m3-amd64.tar](https://drive.google.com/file/d/1gcDXBQSuvVb79bPHoMfMi-pdM5dVEjDg/view?usp=sharing)
 
 ### Load and run
 ```bash
 # Load the images
-docker load -i frontend-m3.tar
-docker load -i backend-m3.tar
+docker load -i frontend-m3-amd64.tar
+docker load -i backend-m3-amd64.tar
 
 # Start the application
 docker compose up
