@@ -6,7 +6,7 @@
     "address": null,
     "role": "customer",
     "active": true,
-    "password_hash": "$2b$12$Ja9dgltItYEbqZa8DL4WeuQM0hEWGwHq6Huyt12NcoGuU/vo80.gm"
+    "password_hash": "$2b$12$zh35um5SU2evDT1ln05TV.KP1AQbwL/g8O6xmkpC3TiJOQFG53Hpu"
   },
   {
     "id": "owner1",
@@ -15,7 +15,7 @@
     "address": null,
     "role": "restaurant_owner",
     "active": true,
-    "password_hash": "$2b$12$6.GUlfb1tuwrbRpI010R2uiTfpX/Nz2LyYPIs6ygY9t8HX46yFRp2"
+    "password_hash": "$2b$12$zh35um5SU2evDT1ln05TV.KP1AQbwL/g8O6xmkpC3TiJOQFG53Hpu"
   },
   {
     "id": "admin1",
@@ -24,6 +24,6 @@
     "address": null,
     "role": "admin",
     "active": true,
-    "password_hash": "$2b$12$K1rRwTlpEzF38wEC6kJVAeIn9aSchck1xTnddCMirLDHJgfTxaJuO"
+    "password_hash": "$2b$12$zh35um5SU2evDT1ln05TV.KP1AQbwL/g8O6xmkpC3TiJOQFG53Hpu"
   }
 ]
